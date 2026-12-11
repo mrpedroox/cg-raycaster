@@ -1,0 +1,17 @@
+# Diretórios de build e saída
+build/
+output/
+
+# Artefatos de compilação
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+
+# IDEs e editores
+.vscode/
+.idea/
+.DS_Store

@@ -1,11 +1,11 @@
 # Plano de Arquitetura — Ray Caster em C++17 (Trabalho Final de Computação Gráfica)
 
 > **Resumo do Stack & Decisões Arquiteturais**
-> - **Linguagem & Build:** C++17, CMake 3.16+ (compilação limpa com `-Wall -Wextra`).
-> - **Precisão Numérica:** `double` (64 bits) em toda a matemática geométrica e interseções para minimizar *shadow acne* e erros de arredondamento.
+> - **Linguagem & Build:** C++17, CMake 3.16+ (compilação limpa com `-Wall -Wextra`), paralelização CPU via **OpenMP** (`OpenMP::OpenMP_CXX`) e caminhos de assets independentes do diretório de execução (`CG_ASSETS_DIR`).
+> - **Precisão Numérica & Rigor Algébrico:** `double` (64 bits) em toda a geometria; tipos distintos em tempo de compilação para `Point3` ($w=1$), `Vec3` ($w=0$) e `Color` (RGB).
 > - **Desacoplamento de Frontends:** Biblioteca central **`cg_core`** (zero dependência de janelas/GPU) consumida por dois executáveis independentes:
 >   - `raycaster_cli` (obrigatório, *headless*, gera todos os renders do checklist e executa `pick` via terminal).
->   - `raycaster_gui` (bônus opcional via `-DCG_BUILD_GUI=ON`, usando **GLFW/SDL2 + Dear ImGui** via `FetchContent`).
+>   - `raycaster_gui` (bônus opcional via `-DCG_BUILD_GUI=ON`, usando **GLFW + OpenGL3 + Dear ImGui** via `FetchContent`, exibindo o framebuffer em `ImGui::Image` para `Pick` exato sob redimensionamento).
 > - **Entrada/Saída de Imagens e Malhas:** Escrita nativa **PPM** (zero dependências) + **PNG** via `stb_image_write.h` (*single-header*); leitura de texturas via `stb_image.h` (ou PPM nativo); parser enxuto próprio para Wavefront **`.obj`**.
 > - **Saída Mínima:** $\ge 500 \times 500$ px (padrão `800x600` nos renders de validação e `1000x800` com SSAA $2\times 2$ na entrega final).
 
@@ -101,7 +101,7 @@ cg-raycaster/
 ├── include/cg/
 │   ├── math/       (MathUtils.h, Vec2.h, Vec3.h, Mat4.h, Quaternion.h, AABB.h)
 │   ├── transform/  (Transform.h)
-│   ├── geometry/   (Ray.h, HitRecord.h, Object3D.h, Sphere.h, Cylinder.h, Cone.h, Triangle.h, Mesh.h, MeshBuilder.h)
+│   ├── geometry/   (Ray.h, HitRecord.h, Object3D.h, CompositeObject.h, Sphere.h, Cylinder.h, Cone.h, BoundedPlane.h, Triangle.h, Mesh.h, MeshBuilder.h)
 │   ├── scene/      (Texture.h, Material.h, Light.h, PointLight.h, SpotLight.h, DirectionalLight.h, Scene.h, TestScenes.h, FinalScene.h)
 │   ├── camera/     (Camera.h, CameraPresets.h)
 │   ├── render/     (ImageBuffer.h, PhongShader.h, Renderer.h)
@@ -111,7 +111,7 @@ cg-raycaster/
 ├── src/
 │   ├── math/       (Mat4.cpp, Quaternion.cpp)
 │   ├── transform/  (Transform.cpp)
-│   ├── geometry/   (Object3D.cpp, Sphere.cpp, Cylinder.cpp, Cone.cpp, Triangle.cpp, Mesh.cpp, MeshBuilder.cpp)
+│   ├── geometry/   (Object3D.cpp, CompositeObject.cpp, Sphere.cpp, Cylinder.cpp, Cone.cpp, BoundedPlane.cpp, Triangle.cpp, Mesh.cpp, MeshBuilder.cpp)
 │   ├── scene/      (Texture.cpp, PointLight.cpp, SpotLight.cpp, DirectionalLight.cpp, Scene.cpp, TestScenes.cpp, FinalScene.cpp)
 │   ├── camera/     (Camera.cpp, CameraPresets.cpp)
 │   ├── render/     (ImageBuffer.cpp, PhongShader.cpp, Renderer.cpp)
@@ -132,15 +132,15 @@ cg-raycaster/
 
 | Módulo | Arquivos (`.h` / `.cpp`) | Classes / Structs | Responsabilidade Principal |
 | :--- | :--- | :--- | :--- |
-| **`math`** | `MathUtils.h`, `Vec2.h`, `Vec3.h`, `Mat4.h/.cpp`, `Quaternion.h/.cpp`, `AABB.h` | `Vec2`, `Vec3` (`Point3`, `Color`), `Mat4`, `Quaternion`, `AABB` | Álgebra linear 3D/4D, inversa analítica $4\times 4$, quatérnios unitários para rotação em eixo arbitrário, caixas envolventes (`AABB`). |
+| **`math`** | `MathUtils.h`, `Vec2.h`, `Vec3.h`, `Mat4.h/.cpp`, `Quaternion.h/.cpp`, `AABB.h` | `Vec2`, `Vec3`, `Point3`, `Color`, `Mat4`, `Quaternion`, `AABB` | Tipos separados (`Point3` $w=1$, `Vec3` $w=0$, `Color` RGB), álgebra 3D/4D, inversa analítica $4\times 4$, quatérnios unitários para rotação em eixo arbitrário e `AABB`. |
 | **`transform`** | `Transform.h/.cpp` | `Transform` | Fábrica e composição de matrizes $M$, $M^{-1}$ e $(M^{-1})^T$: translação, rotação X/Y/Z, eixo arbitrário (`Quaternion`), escala, cisalhamento e espelho em plano arbitrário. |
-| **`geometry`** | `Ray.h`, `HitRecord.h`, `Object3D.h/.cpp`, `Sphere.*`, `Cylinder.*`, `Cone.*`, `Triangle.*`, `Mesh.*`, `MeshBuilder.*` | `Ray`, `HitRecord`, `Object3D`, `Sphere`, `Cylinder`, `Cone`, `Triangle`, `Mesh`, `MeshBuilder` | Contrato de interseção raio-objeto, equações analíticas (com tampas de cilindro/cone e Möller–Trumbore), mapeamento UV e construção de malhas procedurais. |
+| **`geometry`** | `Ray.h`, `HitRecord.h`, `Object3D.*`, `CompositeObject.*`, `Sphere.*`, `Cylinder.*`, `Cone.*`, `BoundedPlane.*`, `Triangle.*`, `Mesh.*`, `MeshBuilder.*` | `Ray`, `HitRecord`, `Object3D`, `CompositeObject`, `Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder` | Contrato de interseção, padrão Composite (`CompositeObject` com `AABB`), primitivas canônicas com recortes úteis (`Sphere` completa/semiesfera — elipsoide via `Transform::scale`; `Cylinder` maciço/oco com tampas/anéis; `Cone` completo/tronco com tampas; `BoundedPlane` retangular/disco finito), Möller–Trumbore e UV. |
 | **`scene`** | `Texture.*`, `Material.h`, `Light.h`, `PointLight.*`, `SpotLight.*`, `DirectionalLight.*`, `Scene.*`, `TestScenes.*`, `FinalScene.*` | `Texture`, `SolidColorTexture`, `CheckerTexture`, `Material`, `Light`, `PointLight`, `SpotLight`, `DirectionalLight`, `Scene`, `TestScenes`, `FinalScene` | Materiais de Phong, interface polimórfica de luzes (`sampleLi`), interseção/oclusão (`occluded`), validação do 1º octante, cenas técnicas de teste (`TestScenes`) e *slot* plugável (`FinalScene`, TBD) para o cenário final. |
-| **`camera`** | `Camera.*`, `CameraPresets.*` | `Camera`, `ProjectionType`, `CameraPresets` | Base ortonormal $(\mathbf{i}_c, \mathbf{j}_c, \mathbf{k}_c)$ a partir de `Eye`, `At`, `Up point`, distância focal $d$, janela `xmin..ymax`, zoom, projeções Perspectiva / Ortográfica / Oblíqua e presets de 1, 2 e 3+ pontos de fuga. |
-| **`render`** | `ImageBuffer.*`, `PhongShader.*`, `Renderer.*` | `ImageBuffer`, `PhongShader`, `Renderer`, `RenderConfig` | Loop de ray casting ($\ge 500\times 500$), modelo de Phong com shadow rays e bias, multithreading opcional e SSAA $2\times 2$. |
-| **`picking`** | `Picker.*` | `Picker`, `PickResult` | Lança raio pelo pixel `(px, py)` usando `Camera::generateRay`, identifica objeto, material, normal e ponto $(x, y, z)$ no mundo. |
-| **`io`** | `ObjLoader.*`, `ImageTexture.*`, `ImageWriter.*` | `ObjLoader`, `ImageTexture`, `ImageWriter` | Carregamento de `.obj` (vértices, UV, normais, triangulação *fan*), texturas de imagem (PNG/JPG/PPM) e exportação de framebuffer para PPM e PNG. |
-| **`ui`** | `GuiApp.*` | `GuiApp` | Janela interativa opcional (GLFW/SDL2 + Dear ImGui): exibição do render, clique na imagem acionando `Picker`, controles de câmera, projeções, luzes e transformações. |
+| **`camera`** | `Camera.*`, `CameraPresets.*` | `Camera`, `ProjectionType`, `CameraPresets` | Base ortonormal $(\mathbf{i}_c, \mathbf{j}_c, \mathbf{k}_c)$ via `Eye`, `At`, `Up point`, distância focal $d$, janela `xmin..ymax`, zoom, navegação 6-DOF (`moveLocal`, `pitch/yaw/roll`), projeções Perspectiva / Ortográfica / Oblíqua e presets de 1, 2 e 3+ pontos de fuga. |
+| **`render`** | `ImageBuffer.*`, `PhongShader.*`, `Renderer.*` | `ImageBuffer`, `PhongShader`, `Renderer`, `RenderConfig` | Loop de ray casting ($\ge 500\times 500$) paralelizado com **OpenMP**, modelo de Phong com shadow rays e bias, e SSAA $2\times 2$. |
+| **`picking`** | `Picker.*` | `Picker`, `PickResult` | Lança raio pelo pixel `(px, py)` usando `Camera::generateRay`, identifica `rootObject` (grupo `CompositeObject`) e `object` (primitiva folha), material, normal e ponto $(x, y, z)$ no mundo. |
+| **`io`** | `ObjLoader.*`, `ImageTexture.*`, `ImageWriter.*` | `ObjLoader`, `ImageTexture`, `ImageWriter` | Carregamento de `.obj` (vértices, UV, normais, triangulação *fan*), texturas de imagem (PNG/JPG/PPM via `CG_ASSETS_DIR`) e exportação de framebuffer para PPM e PNG. |
+| **`ui`** | `GuiApp.*` | `GuiApp` | Janela interativa opcional (**GLFW + OpenGL3 + Dear ImGui**): viewport `ImGui::Image`, clique acionando `Picker` com painel inspetor, navegação 6-DOF (`WASD/QE` + setas), controles de câmera, projeções, luzes e transformações. |
 | **`apps`** | `main_cli.cpp`, `main_gui.cpp` | — | Executável CLI (gera todos os renders oficiais + pick no console) e executável GUI. |
 
 ---
@@ -149,7 +149,7 @@ cg-raycaster/
 
 Estes headers são **congelados no Dia 1 (Marco M0)** para que os 3 integrantes trabalhem em paralelo sem conflitos de assinatura. Apenas esqueletos `.h` são definidos nesta etapa.
 
-### 3.1. `include/cg/math/Vec3.h`
+### 3.1. `include/cg/math/Vec3.h` (Separação Algébrica: `Vec3`, `Point3` e `Color`)
 
 ```cpp
 #pragma once
@@ -159,6 +159,7 @@ Estes headers são **congelados no Dia 1 (Marco M0)** para que os 3 integrantes 
 
 namespace cg {
 
+// Vetor 3D (coordenada homogênea implícita w = 0)
 struct Vec3 {
     double x{0.0};
     double y{0.0};
@@ -182,21 +183,50 @@ struct Vec3 {
 
     double lengthSquared() const;
     double length() const;
-    Vec3 normalized() const;
+    Vec3 normalized() const; // Protegido contra norma zero
 };
 
-using Point3 = Vec3;
-using Color  = Vec3;
+// Ponto 3D (coordenada homogênea implícita w = 1)
+// Decisão anti-bug: Point3 + Point3 é proibido em tempo de compilação!
+struct Point3 {
+    double x{0.0};
+    double y{0.0};
+    double z{0.0};
 
-Vec3 operator*(double scalar, const Vec3& v);
+    constexpr Point3() = default;
+    constexpr Point3(double x_, double y_, double z_) : x(x_), y(y_), z(z_) {}
 
-// Decisão anti-bug: NÃO sobrecarregar Vec3 * Vec3.
-// Use sempre funções explícitas para evitar confundir dot product com cor RGB.
+    double operator[](std::size_t idx) const;
+    double& operator[](std::size_t idx);
+
+    Point3 operator+(const Vec3& displacement) const;   // Ponto + Vetor = Ponto
+    Point3 operator-(const Vec3& displacement) const;   // Ponto - Vetor = Ponto
+    Vec3   operator-(const Point3& other) const;        // Ponto - Ponto = Vetor
+};
+
+// Cor RGB linear
+struct Color {
+    double r{0.0};
+    double g{0.0};
+    double b{0.0};
+
+    constexpr Color() = default;
+    constexpr Color(double r_, double g_, double b_) : r(r_), g(g_), b(b_) {}
+
+    Color operator+(const Color& rhs) const;
+    Color operator*(double scalar) const;
+    Color& operator+=(const Color& rhs);
+};
+
+Vec3   operator*(double scalar, const Vec3& v);
+Color  operator*(double scalar, const Color& c);
+
+// Funções nomeadas explícitas (sem sobrecarga ambígua de Vec3 * Vec3)
 double dot(const Vec3& a, const Vec3& b);
 Vec3   cross(const Vec3& a, const Vec3& b);
-Color  hadamard(const Color& a, const Color& b); // Multiplicação componente a componente (ex.: Kd * I_L)
 Vec3   reflect(const Vec3& incident, const Vec3& unitNormal);
-Color  clampColor(const Color& c);
+Color  hadamard(const Color& a, const Color& b); // Multiplicação canal-a-canal (Kd * I_L)
+Color  clampColor(const Color& c);               // Clamp em [0.0, 1.0]
 
 } // namespace cg
 ```
@@ -306,14 +336,17 @@ struct HitRecord {
     double          t{0.0};
     Point3          point;               // Ponto de interseção em coordenadas do MUNDO
     Vec3            normal;              // Normal unitária no MUNDO voltada contra o raio
+    Vec3            viewDir;             // Direção unitária V = -normalize(worldRay.direction)
     double          u{0.0};              // Coordenada de textura U em [0, 1]
     double          v{0.0};              // Coordenada de textura V em [0, 1]
     bool            frontFace{true};
-    const Object3D* object{nullptr};
+    const Object3D* object{nullptr};     // Primitiva folha atingida (ex.: Cylinder)
+    const Object3D* rootObject{nullptr}; // Objeto raiz semântico (ex.: CompositeObject "Bench_01")
     const Material* material{nullptr};
 
-    // Garante que rec.normal sempre aponte contra o raio incidente
+    // Garante normal contra o raio incidente e preenche viewDir (evita bug de especular zerado)
     void setFaceNormal(const Ray& worldRay, const Vec3& outwardWorldNormal) {
+        viewDir   = (-worldRay.direction).normalized();
         frontFace = dot(worldRay.direction, outwardWorldNormal) < 0.0;
         normal    = frontFace ? outwardWorldNormal : -outwardWorldNormal;
     }
@@ -368,9 +401,10 @@ struct Material {
 } // namespace cg
 ```
 
-### 3.6. `include/cg/geometry/Object3D.h`
+### 3.6. `include/cg/geometry/Object3D.h` e `CompositeObject.h`
 
 ```cpp
+// include/cg/geometry/Object3D.h
 #pragma once
 
 #include <cstdint>
@@ -419,6 +453,38 @@ protected:
     std::string                     m_name;
     std::shared_ptr<const Material> m_material;
     Transform                       m_transform;
+};
+
+} // namespace cg
+```
+
+```cpp
+// include/cg/geometry/CompositeObject.h (Padrão Composite hierárquico)
+#pragma once
+
+#include <memory>
+#include <vector>
+#include "cg/geometry/Object3D.h"
+
+namespace cg {
+
+class CompositeObject : public Object3D {
+public:
+    CompositeObject(uint32_t id,
+                    std::string name,
+                    Transform transform = Transform::identity());
+
+    void addChild(std::shared_ptr<Object3D> child);
+    const std::vector<std::shared_ptr<Object3D>>& children() const { return m_children; }
+
+    // Testa AABB do grupo; itera filhos atualizando closestT e grava rec.rootObject = this
+    bool        intersectLocal(const Ray& localRay, double tMin, double tMax, HitRecord& localRec) const override;
+    AABB        localBounds() const override;
+    const char* typeName() const override { return "CompositeObject"; }
+
+private:
+    std::vector<std::shared_ptr<Object3D>> m_children;
+    AABB                                   m_cachedLocalBounds;
 };
 
 } // namespace cg
@@ -473,6 +539,12 @@ public:
     // Itens 3.1.1.1 (factor < 1 -> zoom out) e 3.1.1.2 (factor > 1 -> zoom in)
     void zoom(double factor);
 
+    // Navegação interativa 6-DOF (útil na apresentação ao vivo e na GUI)
+    void moveLocal(double dRight, double dUp, double dForward);
+    void pitch(double radians); // Rotação em torno do eixo local right
+    void yaw(double radians);   // Rotação em torno do eixo local up
+    void roll(double radians);  // Rotação em torno do eixo de visada
+
     // pixelX em [0, width], pixelY em [0, height] (origem no canto superior esquerdo)
     Ray generateRay(double pixelX, double pixelY, int imageWidth, int imageHeight) const;
 };
@@ -525,9 +597,9 @@ public:
 
 | Integrante | Pastas Exclusivas | Módulos e Entregas | Itens do Checklist Cobertos |
 | :--- | :--- | :--- | :--- |
-| **Membro A** <br> *(Matemática, Transformações & Geometria 3D)* | `math/`, `transform/`, `geometry/`, `io/ObjLoader.*`, `tests/test_math_*`, `tests/test_intersections.*` | `Vec2/Vec3`, `Mat4` (inversa $4\times 4$), `Quaternion`, `AABB`, `Transform` (todas as 6 transformações), `Object3D`, `Sphere`, `Cylinder` (com tampas), `Cone` (com tampa), `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`. | **Obrigatórios:** `1.2` (bounds), `1.3.1` (Esfera, Cilindro, Cone, Malha), `1.4.1`, `1.4.2` (X/Y/Z e Eixo Arbitrário via Quatérnios), `1.4.3`. <br> **Bônus:** `1.4.4` (+0.5), `1.4.5` (+0.5). |
-| **Membro B** <br> *(Iluminação, Sombras, Materiais, Texturas & Render)* | `scene/`, `render/`, `io/ImageTexture.*`, `io/ImageWriter.*`, `tests/test_octant_*` | `Material`, `Texture` (`Checker` + `ImageTexture`), `Light` (`Ambient`, `Point`, `Spot`, `Directional`), `Scene` (`intersect`, `occluded`, `validateFirstOctant`), `PhongShader`, `Renderer` (sombras, multithreading por linhas, SSAA), `ImageBuffer`, `ImageWriter` (PPM/PNG), `TestScenes`. *(A montagem do cenário temático `FinalScene` — itens `1.1`/`7` — fica em aberto para decisão conjunta na etapa `M5`.)* | **Obrigatórios:** `1.2` (validador), `1.3.2`, `1.3.3`, `1.5.1`, `1.5.4`, `4` (Sombra), `6` ($\ge 500\times 500$). <br> **Bônus:** `1.5.2` (+1.0), `1.5.3` (+0.5). |
-| **Membro C** <br> *(Câmera, Projeções, Picking, CLI & GUI)* | `camera/`, `picking/`, `ui/`, `apps/`, `CMakeLists.txt` | Setup CMake, `Camera` (`Eye`, `At`, `Up point`, $d$, `xmin..ymax`, Zoom In/Out, Perspectiva, Ortográfica, Oblíqua), `CameraPresets` (1, 2 e 3+ pontos de fuga), `Picker`, `main_cli.cpp` (bateria de renders + pick CLI), `GuiApp` (GLFW/SDL2 + Dear ImGui). | **Obrigatórios:** `2.1.1–2.1.3`, `2.2.1–2.2.2`, `3.1`, `3.1.1.1`, `3.1.1.2`, `5.1` (Pick). <br> **Bônus:** `3.1.2.1–3.1.2.3` (+1.5), `3.2` (+0.5), `3.3` (+0.5), `5.2` (+0.5~1.0). |
+| **Membro A** <br> *(Matemática, Transformações & Geometria 3D)* | `math/`, `transform/`, `geometry/`, `io/ObjLoader.*`, `tests/test_math_*`, `tests/test_intersections.*` | `Vec2/Vec3/Point3/Color`, `Mat4` (inversa $4\times 4$), `Quaternion`, `AABB`, `Transform` (todas as 6 transformações), `Object3D`, `CompositeObject`, `Sphere` (completa/semiesfera), `Cylinder` (maciço/oco com tampas), `Cone` (completo/tronco com tampas), `BoundedPlane` (retângulo/disco), `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`. | **Obrigatórios:** `1.2` (bounds), `1.3.1` (Esfera, Cilindro, Cone, Malha), `1.4.1`, `1.4.2` (X/Y/Z e Eixo Arbitrário via Quatérnios), `1.4.3`. <br> **Bônus:** `1.4.4` (+0.5), `1.4.5` (+0.5). |
+| **Membro B** <br> *(Iluminação, Sombras, Materiais, Texturas & Render)* | `scene/`, `render/`, `io/ImageTexture.*`, `io/ImageWriter.*`, `tests/test_octant_*` | `Material`, `Texture` (`Checker` + `ImageTexture` via `CG_ASSETS_DIR`), `Light` (`Ambient`, `Point`, `Spot`, `Directional`), `Scene` (`intersect`, `occluded`, `validateFirstOctant`), `PhongShader`, `Renderer` (sombras, **OpenMP**, SSAA), `ImageBuffer`, `ImageWriter` (PPM/PNG), `TestScenes`. *(A montagem do cenário temático `FinalScene` — itens `1.1`/`7` — fica em aberto para decisão conjunta na etapa `M5`.)* | **Obrigatórios:** `1.2` (validador), `1.3.2`, `1.3.3`, `1.5.1`, `1.5.4`, `4` (Sombra), `6` ($\ge 500\times 500$). <br> **Bônus:** `1.5.2` (+1.0), `1.5.3` (+0.5). |
+| **Membro C** <br> *(Câmera, Projeções, Picking, CLI & GUI)* | `camera/`, `picking/`, `ui/`, `apps/`, `CMakeLists.txt` | Setup CMake (OpenMP + `CG_ASSETS_DIR` + `FetchContent`), `Camera` (`Eye`, `At`, `Up point`, $d$, `xmin..ymax`, Zoom In/Out, navegação 6-DOF, Perspectiva, Ortográfica, Oblíqua), `CameraPresets` (1, 2 e 3+ pontos de fuga), `Picker` (`rootObject` + `object`), `main_cli.cpp` (bateria de renders + pick CLI), `GuiApp` (**GLFW + OpenGL3 + Dear ImGui**). | **Obrigatórios:** `2.1.1–2.1.3`, `2.2.1–2.2.2`, `3.1`, `3.1.1.1`, `3.1.1.2`, `5.1` (Pick). <br> **Bônus:** `3.1.2.1–3.1.2.3` (+1.5), `3.2` (+0.5), `3.3` (+0.5), `5.2` (+0.5~1.0). |
 
 ### 4.2. Paralelismo desde o Dia 1 (Zero Bloqueio)
 1. **Primeiras 2 horas do Dia 1 (Reunião de Contrato — Marco M0):** os 3 integrantes aprovam e congelam os headers da Seção 3 (`Vec3.h` inline, `Ray.h`, `HitRecord.h`, `Transform.h`, `Material.h`, `Object3D.h`, `Light.h`, `Camera.h`) e o `CMakeLists.txt` base.
@@ -552,7 +624,7 @@ flowchart LR
     M2["M2: Motor 100% Obrigatorio em TestScenes"]
 
     A3["A: Shear + Mirror"]
-    B3["B: Spot + Directional + Multithread/SSAA"]
+    B3["B: Spot + Directional + OpenMP/SSAA"]
     C3["C: 1/2/3 PF + Orto + Obliqua + GUI"]
     M4["M3/M4: Bonus do Motor + GUI"]
     M5["M5: Definir e Montar FinalScene (TBD)"]
@@ -576,9 +648,9 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Etapa 0 (`M0` — Dia 1)** <br> *Setup & Contrato* | **A:** `Vec3.h`, `Ray.h`, `HitRecord.h`, `Object3D.h` <br> **B:** `ImageBuffer`, `ImageWriter` (PPM/PNG) <br> **C:** `CMakeLists.txt`, `Camera` básica, `main_cli` | Projeto compila em Linux/Windows sem warnings (`-Wall -Wextra`); testes de `Vec3` passam. | `m0_camera_rays.ppm` (`500x500`): cada pixel pinta `(dir + 1) * 0.5` em RGB validando os eixos da câmera. |
 | **Etapa 1 (`M1`)** <br> *Ray Casting Básico* | **A:** `Mat4`, `Transform` (Translação/Escala), `Sphere` <br> **B:** `Scene`, `PointLight`, `AmbientLight`, `PhongShader` + shadow ray com bias <br> **C:** `Camera` completa (`Eye, At, Up point, d, xmin..ymax`) + `zoom()` | Esferas no 1º octante com iluminação de Phong e sombra nítida sem *shadow acne*; Zoom In e Zoom Out funcionando. | `m1_esfera_sombra.png`, `m1_zoom_in.png`, `m1_zoom_out.png` (`600x600`). |
-| **Etapa 2 (`M2`)** <br> *Motor Obrigatório 100% Completo* | **A:** `Quaternion`, `rotateArbitraryAxis`, `Cylinder` (com tampas), `Cone` (com tampa), `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader` <br> **B:** $\ge 4$ materiais + `ImageTexture` (UV) + `TestScenes` + `validateFirstOctant()` <br> **C:** `Picker` via CLI + modo `--render-mandatory` | **100% dos requisitos técnicos obrigatórios do ray caster concluídos.** `validateFirstOctant()` passa; `pick` reporta objeto, material e ponto $(x,y,z > 0)$. | `m2_testscene_obrigatorio.png` (`800x600`) com Esfera texturizada, Cilindro, Cone e `test_mesh.obj` + log do `pick` nos 4 objetos. |
-| **Etapa 3 (`M3`)** <br> *Bônus do Motor (+4.5 pts)* | **A:** `Transform::shear` (+0.5) e `Transform::mirror` (+0.5) <br> **B:** `SpotLight` (+1.0) e `DirectionalLight` (+0.5) em `TestScenes::buildCalibrationBox()` <br> **C:** `CameraPresets` de 1, 2 e 3+ Pontos de Fuga (+1.5), Ortográfica (+0.5) e Oblíqua Cavalier/Cabinet (+0.5) | `--render-all-demos` gera toda a bateria técnica sobre `TestScenes`; `validateFirstOctant()` segue passando após `shear` e `mirror`. | `m3_fuga_1p.png`, `m3_fuga_2p.png`, `m3_fuga_3p.png`, `m3_ortografica.png`, `m3_obliqua_cabinet.png`, `m3_spot_shear_mirror.png` (`800x600`). |
-| **Etapa 4 (`M4`)** <br> *Interface Gráfica Interativa (+0.5~1.0 pt)* | **A:** otimizações de `AABB` em `Mesh` <br> **B:** multithreading por linhas no `Renderer` para preview rápido <br> **C:** `GuiApp` (Dear ImGui) com clique `Pick` na imagem e sliders ao vivo de câmera/projeções/luzes/transformações | GUI interativa estável; clique na tela destaca objeto e exibe dados do `Pick` (e serve como *sandbox* visual para montar o cenário final). | Captura da GUI interagindo em tempo real sobre `TestScenes` com `Pick` ativo. |
+| **Etapa 2 (`M2`)** <br> *Motor Obrigatório 100% Completo* | **A:** `Quaternion`, `rotateArbitraryAxis`, `CompositeObject`, `Cylinder` (maciço/oco + tampas), `Cone` (completo/tronco + tampas), `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader` <br> **B:** $\ge 4$ materiais + `ImageTexture` (UV) + `TestScenes` + `validateFirstOctant()` + **OpenMP** no `Renderer` <br> **C:** `Picker` (`rootObject` + `object`) via CLI + modo `--render-mandatory` | **100% dos requisitos técnicos obrigatórios do ray caster concluídos.** `validateFirstOctant()` passa; `pick` reporta grupo, primitiva, material e ponto $(x,y,z > 0)$. | `m2_testscene_obrigatorio.png` (`800x600`) com Esfera texturizada, Cilindro, Cone e `test_mesh.obj` + log do `pick` nos 4 objetos. |
+| **Etapa 3 (`M3`)** <br> *Bônus do Motor (+4.5 pts)* | **A:** `Transform::shear` (+0.5) e `Transform::mirror` (+0.5) <br> **B:** `SpotLight` (+1.0) e `DirectionalLight` (+0.5) em `TestScenes::buildCalibrationBox()` <br> **C:** `CameraPresets` de 1, 2 e 3+ Pontos de Fuga (+1.5), Ortográfica (+0.5), Oblíqua Cavalier/Cabinet (+0.5) e navegação 6-DOF | `--render-all-demos` gera toda a bateria técnica sobre `TestScenes`; `validateFirstOctant()` segue passando após `shear` e `mirror`. | `m3_fuga_1p.png`, `m3_fuga_2p.png`, `m3_fuga_3p.png`, `m3_ortografica.png`, `m3_obliqua_cabinet.png`, `m3_spot_shear_mirror.png` (`800x600`). |
+| **Etapa 4 (`M4`)** <br> *Interface Gráfica Interativa (+0.5~1.0 pt)* | **A:** refinamento de `AABB` em `Mesh` e `CompositeObject` <br> **B:** ajuste de performance OpenMP e preview rápido <br> **C:** `GuiApp` (**GLFW + OpenGL3 + Dear ImGui**) com `ImGui::Image`, clique `Pick` exibindo `rootObject` + `object`, navegação 6-DOF (`WASD/QE` + setas) e sliders ao vivo | GUI interativa estável em qualquer tamanho de janela; clique na tela destaca objeto e exibe dados do `Pick` (servindo como *sandbox* visual para montar o cenário final). | Captura da GUI interagindo em tempo real sobre `TestScenes` com `Pick` ativo. |
 | **Etapa 5 (`M5`)** <br> *Cenário Temático Final [TBD] + SSAA* | **Equipe (A + B + C):** definição do tema em aberto, implementação de `FinalScene::build()` no 1º octante usando o ray caster já testado, ajuste de iluminação e SSAA $2\times 2$ para criatividade/beleza (+1.0) | Coerência temática (item `1.1`) atendida; `validateFirstOctant()` retorna `true`; todos os renders finais gerados em alta qualidade. | `m5_final_showcase.png` (`1000x800`, SSAA 2x2) + bateria final de projeções no cenário definitivo. |
 
 > **Nota Geométrica para os Presets de Pontos de Fuga (`M3`, itens 3.1.2.1–3.1.2.3):** o número de pontos de fuga das arestas paralelas aos eixos do mundo $(X_w, Y_w, Z_w)$ é igual ao número de eixos do mundo com produto escalar não-nulo em relação ao vetor normal do plano de projeção $\mathbf{k}_c = \text{normalize}(E - A)$:
@@ -681,6 +753,7 @@ Formato: `<tipo>(<escopo>): <descrição imperativa curta>`
 | **3** | **Normalizar $\mathbf{d}_{\text{local}}$ destrói a ordenação de profundidade ($t$)** | Ao transformar o raio para o espaço local ($\mathbf{d}_l = M^{-1}\mathbf{d}_w$), normalizar $\mathbf{d}_l$ altera a escala de $t_{\text{local}}$ em objetos com `scale` ou `shear`, quebrando o *z-buffer* de interseções e o `maxDist` das sombras. | **Nunca normalizar** `localRay.direction` dentro de `Transform::inverseTransformRay`. Resolver quadráticas com $a = \mathbf{d}_l \cdot \mathbf{d}_l$ (sem assumir $a = 1$). Assim $t_{\text{local}} \equiv t_{\text{world}}$ exatamente! |
 | **4** | **Cilindro e Cone finitos: 2ª raiz, cone duplo, raio paralelo à geratriz e tampas** | (a) Descartar o objeto se $t_1$ cair fora de $y \in [0, H]$ ignora o caso em que $t_2$ acerta a face interna/oposta; (b) a equação do cone $(x^2+z^2) = \frac{R^2}{H^2}(H-y)^2$ gera um cone espelhado em $y > H$; (c) raio paralelo à geratriz zera o coeficiente $a$; (d) no ápice $(0, H, 0)$ o gradiente é nulo. | Testar **ambas** as raízes $t_1 \le t_2$ contra $0 \le y \le H$; se $\|a\| < 10^{-12}$ no cone, resolver equação linear $bt + c = 0$; no ápice usar fallback de normal $(0, 1, 0)$; testar planos das tampas ($y = 0$, $y = H$, verificando $x^2 + z^2 \le R^2$) e manter o **menor** $t \in [t_{\min}, t_{\max}]$. |
 | **5** | **Mapeamento UV de Textura (Costuras e Eixo $V$ Invertido)** | `atan2(z, x)` retorna $[-\pi, \pi]$ (costura visível se mal mapeado); bibliotecas de imagem (`stb_image`) indexam linha `0` no **topo**, enquanto $v = 0$ matemático fica na **base**. | Normalizar $u = \frac{\text{atan2}(-z, x) + \pi}{2\pi}$, aplicar *wrap* $u \leftarrow u - \lfloor u \rfloor$; usar mapeamento planar nas tampas de cilindro/cone; inverter verticalmente na amostragem: $j = \text{clamp}((1.0 - v)\cdot(H_{\text{img}} - 1))$. |
-| **6** | **`Pick` desalinhado em objetos transformados ou na GUI** | Se o `Picker` usar convenção diferente de eixo $Y$ (base vs. topo) ou câmera/resolução divergente do `Renderer`, o clique acerta o objeto errado. | `Picker::pick(px, py, W, H, cam, scene)` chama **exatamente** `cam.generateRay(px + 0.5, py + 0.5, W, H)` (mesma fórmula do `Renderer`) e `scene.intersect(...)`, retornando o `HitRecord` já em coordenadas do mundo. |
-| **7** | **Violação silenciosa do 1º Octante ($x,y,z > 0$)** | Malhas `.obj` costumam vir centradas em $(0,0,0)$; transformações de `mirror`, `shear` ou `scale` podem empurrar vértices para coordenadas $\le 0$. | Chamar `Scene::validateFirstOctant()` no startup do CLI e da GUI, verificando `worldBounds().min > (0,0,0)` de todas as primitivas e todos os vértices $M\mathbf{v}_i$ de todas as malhas. |
+| **6** | **`Pick` desalinhado em objetos transformados ou ao redimensionar a GUI** | Usar convenção de eixo $Y$ diferente do `Renderer` ou passar coordenadas brutas `(x, y)` da janela do SO (sem descontar offset/zoom do viewport) faz o clique acertar o objeto errado. | `Picker::pick(px, py, W, H, cam, scene)` chama **exatamente** `cam.generateRay(px + 0.5, py + 0.5, W, H)`. Na GUI, calcular `(px, py)` relativos ao retângulo do widget `ImGui::Image` escalado para `(W, H)`, reportando `rootObject` + `object`. |
+| **7** | **Violação silenciosa do 1º Octante ($x,y,z > 0$)** | Malhas `.obj` costumam vir centradas em $(0,0,0)$; planos infinitos cruzam eixos negativos; `mirror`, `shear` ou rotações na base podem empurrar vértices para $\le 0$. | Usar apenas `BoundedPlane` finito (nunca plano infinito) e chamar `Scene::validateFirstOctant()` no startup do CLI e da GUI, verificando `worldBounds().min > (0,0,0)` de todas as primitivas e todos os vértices $M\mathbf{v}_i$ das malhas. |
 | **8** | **Confusão entre `Up point` e `Up vector` (Item 2.1.3)** | O checklist pede explicitamente **Up point** ($U_p$). Passar $(0, 1, 0)$ como *ponto* com `Eye = (13, 8, 13)` produz $\mathbf{v}_{\text{up}} = U_p - E = (-13, -7, -13)$, inclinando ou invertendo a imagem. | `Camera::setLookAt(eye, at, upPoint)` calcula $\mathbf{v}_{\text{up}} = U_p - E$ conforme o roteiro, e oferece o auxiliar explícito `setLookAtWithUpVector(eye, at, upVec)` (que define $U_p = E + \mathbf{v}_{\text{up}}$), validando que $\|(U_p - E) \times \mathbf{k}_c\| > 10^{-8}$. |
+| **9** | **Auto-sombreamento bloqueado em `CompositeObject` e caminhos frágeis de `assets/`** | Pular o `rootObject` inteiro no *shadow ray* impede que partes do mesmo objeto composto façam sombra umas nas outras (ex.: copa da árvore no próprio tronco); caminhos relativos fixos como `"../Assets/..."` falham se o binário for executado de outro diretório. | No *shadow ray*, **não** pular o `CompositeObject` inteiro — o deslocamento $P_{\text{hit}} + \varepsilon\,\mathbf{n}$ já evita auto-interseção sem perder auto-sombra interna. Resolver texturas/modelos via macro CMake `CG_ASSETS_DIR` (com override opcional por flag CLI). |
