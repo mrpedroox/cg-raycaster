@@ -184,3 +184,22 @@ flowchart LR
 | **Membro A** | **M2–M3** | `Quaternion`, `rotateX/Y/Z`, `rotateArbitraryAxis`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader` (M2); `shear` e `mirror` (M3). |
 | **Membro B** | **M2–M3** | Materiais + `ImageTexture` + `TestScenes` (M2); `SpotLight` e `DirectionalLight` (M3). |
 | **Membro C** | **M2–M4** | `Picker.cpp` (M2); `Orthographic`, `Oblique`, `CameraPresets` (1/2/3 PF) e `pitch/yaw/roll` (M3); `GuiApp` em GLFW + OpenGL3 + Dear ImGui (M4). |
+
+
+---
+
+## 6. Implementação Completa da Frente do Membro B — Misael (`M1`–`M3`)
+
+### 6.1. Resumo das Entregas Implementadas na Branch `misael`
+- **Fontes Luminosas (`1.5.1`–`1.5.4`) com Edição em Tempo Real (`setPosition`, `setIntensity`, `setDirection`, `setCutoffAngles`, `setEnabled`):**
+  - `include/cg/scene/PointLight.h` e `src/scene/PointLight.cpp` (`1.5.1` — Obrigatório): posição `Point3`, intensidade `Color` e atenuação quadrática $1/(c_0 + c_1 d + c_2 d^2)$.
+  - `include/cg/scene/DirectionalLight.h` e `src/scene/DirectionalLight.cpp` (`1.5.3` — Bônus +0.5): raios paralelos vindos do infinito (`sample.distance = INF`).
+  - `include/cg/scene/SpotLight.h` e `src/scene/SpotLight.cpp` (`1.5.2` — Bônus +1.0): holofote cônico com ângulo interno e externo (`fromDegrees`, `setTarget`) e atenuação suave de penumbra (*Hermite smoothstep*).
+- **Iluminação de Phong, Sombras Duras e Renderizador OpenMP + SSAA (`1.5.4`, `4`, `6`):**
+  - `include/cg/render/PhongShader.h` e `src/render/PhongShader.cpp`: modelo completo de Phong (Ambiente + Difusa de Lambert + Especular com guarda `ndotl > 0`), suporte a texturas UV via `Material::evaluateKd` e *shadow rays* deslocados por `SHADOW_BIAS` ($10^{-4}$) ao longo da normal para eliminar *Shadow Acne*.
+  - `src/render/Renderer.cpp`: loop de ray casting paralelizado em CPU com `#pragma omp parallel for schedule(dynamic)` e suporte a *Supersampling Anti-Aliasing* regular $N \times N$ (`samplesPerAxis = 1` ou `2`).
+- **Texturas Procedurais, Textura de Imagem UV, Biblioteca de Materiais e Cenas de Calibração (`1.2`, `1.3.2`, `1.3.3`):**
+  - `include/cg/scene/Texture.h` e `src/scene/Texture.cpp`: `SolidColorTexture` e `CheckerTexture` (UV 2D e espacial 3D).
+  - `include/cg/io/ImageTexture.h` e `src/io/ImageTexture.cpp`: leitor nativo PPM (`P3`/`P6`) + suporte automático a `stb_image.h`, resolução via `CG_ASSETS_DIR`, inversão vertical `1.0 - v`, filtragem bilinear e gerador de grade UV `assets/textures/test_grid.ppm`.
+  - `include/cg/scene/TestScenes.h` e `src/scene/TestScenes.cpp`: `MaterialLibrary` com 5 materiais distintos (Terracota Fosca, Plástico Vermelho Polido, Ouro Metálico, Cerâmica Esmeralda e Superfície Texturizada UV) e cenas técnicas `buildPrimitivesAndTexture()` e `buildCalibrationBox()` estritamente no 1º octante ($x, y, z > 0$).
+  - `tests/test_octant_validation.cpp`: suíte automatizada no CTest validando 1º octante, as 4 fontes de luz + setters em tempo real, `PhongShader` + sombras, `CheckerTexture`/`ImageTexture` e renders $\ge 500 \times 500$ e $800 \times 600$ (SSAA $2\times 2$).
