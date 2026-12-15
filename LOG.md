@@ -203,3 +203,20 @@ flowchart LR
   - `include/cg/io/ImageTexture.h` e `src/io/ImageTexture.cpp`: leitor nativo PPM (`P3`/`P6`) + suporte automático a `stb_image.h`, resolução via `CG_ASSETS_DIR`, inversão vertical `1.0 - v`, filtragem bilinear e gerador de grade UV `assets/textures/test_grid.ppm`.
   - `include/cg/scene/TestScenes.h` e `src/scene/TestScenes.cpp`: `MaterialLibrary` com 5 materiais distintos (Terracota Fosca, Plástico Vermelho Polido, Ouro Metálico, Cerâmica Esmeralda e Superfície Texturizada UV) e cenas técnicas `buildPrimitivesAndTexture()` e `buildCalibrationBox()` estritamente no 1º octante ($x, y, z > 0$).
   - `tests/test_octant_validation.cpp`: suíte automatizada no CTest validando 1º octante, as 4 fontes de luz + setters em tempo real, `PhongShader` + sombras, `CheckerTexture`/`ImageTexture` e renders $\ge 500 \times 500$ e $800 \times 600$ (SSAA $2\times 2$).
+
+---
+
+## 7. Implementação da Frente do Membro C (`M1`–`M4`)
+
+### 7.1. Resumo das Entregas Implementadas
+- **Câmera Completa, Projeções e Navegação 6-DOF (`2.1`, `2.2`, `3.1`–`3.3`):**
+  - `include/cg/camera/Camera.h` e `src/camera/Camera.cpp`: getters aditivos (`at()`, `upPoint()`, `xmin/xmax/ymin/ymax`, `obliqueScaleL()`, `obliqueAngleRad()`), `moveLocal` sincronizado com `m_at`/`m_upPoint`, rotações 6-DOF `pitch`/`yaw`/`roll` via fórmula de Rodrigues com re-ortonormalização e implementação das projeções `Orthographic` (+0.5) e `Oblique` (+0.5, Cavalier `L=1.0` e Cabinet `L=0.5`) em `generateRay`.
+  - `include/cg/camera/CameraPresets.h` e `src/camera/CameraPresets.cpp`: presets calibrados no 1º octante para `DefaultPerspective`, `ZoomIn`, `ZoomOut`, `1 Ponto de Fuga` (+0.5), `2 Pontos de Fuga` (+0.5), `3+ Pontos de Fuga` (+0.5), `Orthographic`, `ObliqueCavalier` e `ObliqueCabinet`.
+- **Picking (`5.1`) e CLI Completo:**
+  - `src/picking/Picker.cpp`: dispara o raio exato de centro de pixel (`px + 0.5, py + 0.5`) via `Camera::generateRay` e retorna `PickResult` com `rootObject`, `object`, `material`, ponto, normal e UV.
+  - `apps/main_cli.cpp`: suporte a `--scene`, `--preset`, `--width`, `--height`, `--spp`, `--no-shadows`, `--out`, `--pick`, `--render-mandatory` e `--render-all-demos` com validação automática do 1º octante.
+- **Testes Automatizados:**
+  - `tests/test_camera_picker.cpp`: registrado no CTest cobrindo `zoom`, getters de janela, `Orthographic`, `Oblique`, navegação 6-DOF (`moveLocal`, `pitch`, `yaw`, `roll`), presets de 1/2/3+ pontos de fuga no 1º octante e `Picker::pick`.
+- **Interface Gráfica Interativa (`5.2` — Bônus +0.5~1.0):**
+  - `include/cg/geometry/Object3D.h`: adicionado `Object3D::setMaterial(...)` (adição retrocompatível de 1 linha para edição ao vivo de cor/material na GUI).
+  - `include/cg/ui/GuiApp.h`, `src/ui/GuiApp.cpp` e `apps/main_gui.cpp`: aplicação GLFW + OpenGL3 + Dear ImGui habilitada via `-DCG_BUILD_GUI=ON` no `CMakeLists.txt` (`FetchContent`), com preview adaptativo rápido + refinamento automático, navegação 6-DOF fluida (`WASD/QE`, setas/mouse direito, `Z/X`), clique-para-`Pick` exato no viewport com marcador visual, edição ao vivo de câmera/projeções/presets, edição de todas as luzes (`Ambient`, `Point`, `Spot`, `Directional`), edição de cor/material e painel completo de transformações ao vivo (incluindo mover para coordenada exata e espelho em plano arbitrário).
