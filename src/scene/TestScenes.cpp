@@ -251,7 +251,7 @@ std::shared_ptr<Material> MaterialLibrary::makeTexturedMaterial(std::shared_ptr<
                                                                 double shininess) {
     auto mat            = std::make_shared<Material>();
     mat->name           = std::move(name);
-    mat->ka             = Color(0.90, 0.90, 0.90); // Modulado por kd da textura no PhongShader
+    mat->ka             = Color(0.25, 0.25, 0.25); // Escala física consistente (~25%) modulada por kd da textura
     mat->kd             = Color(1.00, 1.00, 1.00);
     mat->ks             = ks;
     mat->shininess      = shininess;

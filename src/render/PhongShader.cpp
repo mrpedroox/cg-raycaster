@@ -70,11 +70,17 @@ Color PhongShader::shade(const HitRecord& rec,
         const Color diffuse = hadamard(kd, sample.radiance) * ndotl;
 
         // 5. Parcela Especular de Phong: I_spec = (Ks ⊙ I_L) * max(0, R · V)^m
-        // onde R = 2 * (N · L) * N - L é o reflexo espelhado unitário da direção da luz
-        const Vec3   R        = (N * (2.0 * ndotl) - L).normalized();
-        const double rdotv    = std::max(0.0, dot(R, V));
-        const double specTerm = (mat.shininess > 0.0) ? std::pow(rdotv, mat.shininess) : 1.0;
-        const Color  specular = hadamard(mat.ks, sample.radiance) * specTerm;
+        // onde R = 2 * (N · L) * N - L é o reflexo espelhado unitário da direção da luz.
+        // Só existe brilho especular se Ks > 0 e o reflexo R apontar para o hemisfério do observador (R · V > 0).
+        Color specular(0.0, 0.0, 0.0);
+        if (mat.ks.r > 0.0 || mat.ks.g > 0.0 || mat.ks.b > 0.0) {
+            const Vec3   R     = (N * (2.0 * ndotl) - L).normalized();
+            const double rdotv = dot(R, V);
+            if (rdotv > 0.0) {
+                const double specTerm = std::pow(rdotv, std::max(0.0, mat.shininess));
+                specular = hadamard(mat.ks, sample.radiance) * specTerm;
+            }
+        }
 
         totalColor += diffuse + specular;
     }
