@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include "cg/geometry/HitRecord.h"
 #include "cg/geometry/Ray.h"
 #include "cg/math/AABB.h"
@@ -40,6 +41,7 @@ public:
     const Transform&                transform() const { return m_transform; }
     void                            setTransform(const Transform& t) { m_transform = t; }
     std::shared_ptr<const Material> material() const { return m_material; }
+    void                            setMaterial(std::shared_ptr<const Material> material) { m_material = std::move(material); }
 
 protected:
     uint32_t                        m_id;
