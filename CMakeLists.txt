@@ -19,10 +19,18 @@ set(CG_CORE_SOURCES
     src/camera/Camera.cpp
     src/geometry/CompositeObject.cpp
     src/geometry/Object3D.cpp
+    src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
     src/math/Mat4.cpp
     src/render/ImageBuffer.cpp
+    src/render/PhongShader.cpp
+    src/render/Renderer.cpp
+    src/scene/DirectionalLight.cpp
+    src/scene/PointLight.cpp
     src/scene/Scene.cpp
+    src/scene/SpotLight.cpp
+    src/scene/TestScenes.cpp
+    src/scene/Texture.cpp
     src/transform/Transform.cpp
 )
 
@@ -74,4 +82,8 @@ if(CG_BUILD_TESTS)
     add_executable(test_vec3 tests/test_vec3.cpp)
     target_link_libraries(test_vec3 PRIVATE cg_core)
     add_test(NAME test_vec3 COMMAND test_vec3)
+
+    add_executable(test_octant_validation tests/test_octant_validation.cpp)
+    target_link_libraries(test_octant_validation PRIVATE cg_core)
+    add_test(NAME test_octant_validation COMMAND test_octant_validation)
 endif()
