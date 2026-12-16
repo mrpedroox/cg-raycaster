@@ -4,12 +4,17 @@
 #include <cmath>
 #include <filesystem>
 #include <utility>
+#include "cg/geometry/Cone.h"
+#include "cg/geometry/Cylinder.h"
+#include "cg/geometry/Mesh.h"
+#include "cg/geometry/Sphere.h"
 #include "cg/io/ImageTexture.h"
 #include "cg/io/ImageWriter.h"
 #include "cg/math/MathUtils.h"
 #include "cg/scene/DirectionalLight.h"
 #include "cg/scene/PointLight.h"
 #include "cg/scene/SpotLight.h"
+#include "cg/transform/Transform.h"
 
 namespace cg {
 
@@ -279,28 +284,33 @@ Scene TestScenes::buildPrimitivesAndTexture(Camera* outDefaultCamera) {
         false
     );
 
-    // 5 materiais distintos (superando o mínimo obrigatório de 4 materiais do item 1.3.2)
+    // 5+ materiais distintos (superando o mínimo obrigatório de 4 materiais do item 1.3.2)
     const auto floorMat   = MaterialLibrary::makeTexturedMaterial(floorChecker, "Floor_Checker", Color(0.15, 0.15, 0.15), 16.0);
     const auto plasticMat = MaterialLibrary::makeGlossyRedPlastic();
     const auto goldMat    = MaterialLibrary::makePolishedGold();
+    const auto emeraldMat = MaterialLibrary::makeEmeraldCeramic();
     const auto matteMat   = MaterialLibrary::makeMatteTerracotta();
     const auto globeMat   = MaterialLibrary::makeTexturedMaterial(uvImageTex, "Globe_UV_Grid", Color(0.45, 0.45, 0.45), 48.0);
 
-    // Todos os objetos estritamente em [1.0, 11.0]^3 (1º octante com margem segura)
+    // Todos os 4 tipos obrigatórios (Esfera, Cilindro, Cone e Malha .obj) estritamente em [1.0, 11.0]^3 (1º octante)
     scene.addObject(std::make_shared<CalibrationBox>(
         1, "Floor_Slab", Point3(1.0, 0.8, 1.0), Point3(11.0, 1.0, 11.0), floorMat, 1.0));
 
-    scene.addObject(std::make_shared<CalibrationSphere>(
-        2, "Sphere_Red_Plastic", Point3(3.4, 2.1, 5.6), 1.1, plasticMat));
+    scene.addObject(std::make_shared<Cylinder>(Cylinder::solid(
+        2, "Cylinder_Red_Plastic", plasticMat, Transform::translate(3.2, 2.05, 5.6), 0.82, 2.10)));
 
-    scene.addObject(std::make_shared<CalibrationSphere>(
-        3, "Sphere_Gold_Metal", Point3(6.0, 2.3, 4.8), 1.3, goldMat));
+    scene.addObject(std::make_shared<Sphere>(
+        3, "Sphere_Gold_Metal", goldMat, Transform::translate(6.0, 2.25, 4.8), 1.25));
 
-    scene.addObject(std::make_shared<CalibrationSphere>(
-        4, "Sphere_UV_Textured", Point3(8.5, 2.0, 5.8), 1.0, globeMat));
+    scene.addObject(std::make_shared<Sphere>(
+        4, "Sphere_UV_Textured", globeMat, Transform::translate(8.7, 2.0, 5.8), 1.0));
 
-    scene.addObject(std::make_shared<CalibrationBox>(
-        5, "Pedestal_Matte_Terracotta", Point3(5.1, 1.0, 7.2), Point3(6.9, 2.1, 8.6), matteMat));
+    scene.addObject(std::make_shared<Cone>(Cone::complete(
+        5, "Cone_Emerald_Ceramic", emeraldMat, Transform::translate(4.4, 1.95, 7.8), 0.80, 1.90, true)));
+
+    scene.addObject(std::make_shared<Mesh>(Mesh::loadOBJ(
+        6, "Mesh_OBJ_Terracotta", matteMat, "models/test_mesh.obj", false,
+        Transform::translate(7.4, 1.95, 7.8) * Transform::scale(0.85, 0.90, 0.85))));
 
     // Fontes luminosas obrigatórias: Ambiente (acima) + Pontual principal e luz de preenchimento suave
     scene.addLight(std::make_shared<PointLight>(
