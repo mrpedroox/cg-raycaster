@@ -43,17 +43,6 @@ public:
     std::shared_ptr<const Material> material() const { return m_material; }
     void                            setMaterial(std::shared_ptr<const Material> material) { m_material = std::move(material); }
 
-    Point3 worldOrigin() const { return m_transform.transformPoint(Point3(0.0, 0.0, 0.0)); }
-
-    void applyWorldTransform(const Transform& t) { m_transform = t * m_transform; }
-
-    // Aplica uma transformação linear (rotação, escala, cisalhamento) em torno de qualquer pivô no mundo
-    void applyWorldTransformAround(const Point3& worldPivot, const Transform& linearTransform) {
-        const Transform toOrigin   = Transform::translate(-worldPivot.x, -worldPivot.y, -worldPivot.z);
-        const Transform fromOrigin = Transform::translate(worldPivot.x, worldPivot.y, worldPivot.z);
-        m_transform = fromOrigin * linearTransform * toOrigin * m_transform;
-    }
-
 protected:
     uint32_t                        m_id;
     std::string                     m_name;
