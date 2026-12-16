@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(CG_BUILD_GUI "Build interactive GLFW + OpenGL3 + Dear ImGui frontend (M4)" OFF)
+option(CG_BUILD_GUI "Build interactive GLFW + OpenGL3 + Dear ImGui frontend (M4)" ON)
 option(CG_BUILD_TESTS "Build unit tests" ON)
 
 find_package(OpenMP)
@@ -17,21 +17,25 @@ find_package(OpenMP)
 # ==============================================================================
 set(CG_CORE_SOURCES
     src/camera/Camera.cpp
-    src/geometry/BoundedPlane.cpp
     src/camera/CameraPresets.cpp
+    src/geometry/BoundedPlane.cpp
     src/geometry/CompositeObject.cpp
     src/geometry/Cone.cpp
     src/geometry/Cylinder.cpp
     src/geometry/Mesh.cpp
     src/geometry/Object3D.cpp
+    src/geometry/Sphere.cpp
+    src/geometry/Triangle.cpp
     src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
     src/math/Mat4.cpp
+    src/math/Quaternion.cpp
     src/picking/Picker.cpp
     src/render/ImageBuffer.cpp
     src/render/PhongShader.cpp
     src/render/Renderer.cpp
     src/scene/DirectionalLight.cpp
+    src/scene/FinalScene.cpp
     src/scene/PointLight.cpp
     src/scene/Scene.cpp
     src/scene/SpotLight.cpp
@@ -130,4 +134,8 @@ if(CG_BUILD_TESTS)
     add_executable(test_camera_picker tests/test_camera_picker.cpp)
     target_link_libraries(test_camera_picker PRIVATE cg_core)
     add_test(NAME test_camera_picker COMMAND test_camera_picker)
+
+    add_executable(test_full_project tests/test_full_project.cpp)
+    target_link_libraries(test_full_project PRIVATE cg_core)
+    add_test(NAME test_full_project COMMAND test_full_project)
 endif()

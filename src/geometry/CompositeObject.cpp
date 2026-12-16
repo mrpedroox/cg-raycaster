@@ -16,6 +16,19 @@ void CompositeObject::addChild(std::shared_ptr<Object3D> child) {
     m_children.push_back(std::move(child));
 }
 
+void CompositeObject::refreshBounds() {
+    m_cachedLocalBounds = AABB::empty();
+    for (const auto& child : m_children) {
+        if (!child) {
+            continue;
+        }
+        if (auto* subComp = dynamic_cast<CompositeObject*>(child.get())) {
+            subComp->refreshBounds();
+        }
+        m_cachedLocalBounds.expand(child->worldBounds());
+    }
+}
+
 bool CompositeObject::intersectLocal(const Ray& localRay,
                                      double tMin,
                                      double tMax,

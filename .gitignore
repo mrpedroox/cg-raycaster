@@ -5,11 +5,13 @@ output/
 # Artefatos de compilação
 *.o
 *.obj
+!assets/models/*.obj
 *.a
 *.lib
 *.so
 *.dll
 *.exe
+imgui.ini
 
 # IDEs e editores
 .vscode/
