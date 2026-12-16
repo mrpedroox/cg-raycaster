@@ -195,6 +195,45 @@ void testPicker() {
     CHECK(!oobPick.hit);
 }
 
+void testProjectPointRoundTrip() {
+    cg::Camera cam;
+    cam.setLookAt(
+        cg::Point3(6.0, 4.4, 13.2),
+        cg::Point3(6.0, 2.0, 5.5),
+        cg::Point3(6.0, 5.4, 13.2)
+    );
+    cam.setWindow(1.2, -1.2, 1.2, -0.9, 0.9);
+
+    const cg::Point3 target(7.2, 3.1, 4.8);
+    const cg::ProjectionType modes[] = {
+        cg::ProjectionType::Perspective,
+        cg::ProjectionType::Orthographic,
+        cg::ProjectionType::Oblique
+    };
+
+    for (const auto mode : modes) {
+        cam.setProjection(mode);
+        if (mode == cg::ProjectionType::Oblique) {
+            cam.setObliqueParams(0.5, cg::degToRad(45.0));
+        }
+
+        double px = 0.0;
+        double py = 0.0;
+        CHECK(cam.projectPoint(target, 800, 600, px, py));
+
+        const cg::Ray r = cam.generateRay(px, py, 800, 600);
+        const double t  = cg::dot(target - r.origin, r.direction);
+        CHECK(t > 0.0);
+        CHECK((r.at(t) - target).length() < 1e-6);
+    }
+
+    // Ponto atras da camera deve retornar false
+    double pxBack = 0.0;
+    double pyBack = 0.0;
+    cam.setProjection(cg::ProjectionType::Perspective);
+    CHECK(!cam.projectPoint(cg::Point3(6.0, 4.4, 15.0), 800, 600, pxBack, pyBack));
+}
+
 } // namespace
 
 int main() {
@@ -204,6 +243,7 @@ int main() {
     testSixDofNavigation();
     testCameraPresetsVanishingPointsAndOctant();
     testPicker();
+    testProjectPointRoundTrip();
 
     if (g_failures == 0) {
         std::cout << "[PASS] Todos os testes de Membro C (Camera, Projecoes, 6-DOF, Presets e Picker) passaram!\n";

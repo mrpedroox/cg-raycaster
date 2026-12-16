@@ -32,6 +32,14 @@ public:
     // pixelX em [0, width], pixelY em [0, height] (origem no canto superior esquerdo)
     Ray generateRay(double pixelX, double pixelY, int imageWidth, int imageHeight) const;
 
+    // Projeta um ponto 3D do mundo para coordenadas de pixel (pixelX, pixelY) em [0,W] x [0,H].
+    // Retorna false se o ponto estiver atras do plano da camera (zFront <= 1e-4) ou dimensoes invalidas.
+    bool projectPoint(const Point3& worldPoint,
+                      int imageWidth,
+                      int imageHeight,
+                      double& outPixelX,
+                      double& outPixelY) const;
+
     const Point3&  eye() const { return m_eye; }
     const Point3&  at() const { return m_at; }
     const Point3&  upPoint() const { return m_upPoint; }

@@ -55,6 +55,101 @@ Point3 aabbCenter(const AABB& b) {
     );
 }
 
+bool projectToScreen(const Camera& cam,
+                     const Point3& worldPoint,
+                     int refW,
+                     int refH,
+                     const ImVec2& imgMin,
+                     float imgW,
+                     float imgH,
+                     ImVec2& outScreen) {
+    double px = 0.0;
+    double py = 0.0;
+    if (!cam.projectPoint(worldPoint, refW, refH, px, py)) {
+        return false;
+    }
+    if (!std::isfinite(px) || !std::isfinite(py)) {
+        return false;
+    }
+    const float sx = imgMin.x + static_cast<float>(px / static_cast<double>(refW)) * imgW;
+    const float sy = imgMin.y + static_cast<float>(py / static_cast<double>(refH)) * imgH;
+    if (!std::isfinite(sx) || !std::isfinite(sy) ||
+        sx < -10000.0f || sx > 10000.0f || sy < -10000.0f || sy > 10000.0f) {
+        return false;
+    }
+    outScreen = ImVec2(sx, sy);
+    return true;
+}
+
+bool projectSegment3D(const Camera& cam,
+                      const Point3& a,
+                      const Point3& b,
+                      int refW,
+                      int refH,
+                      const ImVec2& imgMin,
+                      float imgW,
+                      float imgH,
+                      ImVec2& outA,
+                      ImVec2& outB) {
+    constexpr double kMinFront = 0.05;
+    const double zA = -dot(a - cam.eye(), cam.back());
+    const double zB = -dot(b - cam.eye(), cam.back());
+
+    if (zA <= kMinFront && zB <= kMinFront) {
+        return false;
+    }
+
+    Point3 pa = a;
+    Point3 pb = b;
+    if (zA <= kMinFront) {
+        const double t = (kMinFront - zA) / (zB - zA);
+        pa             = a + (b - a) * t;
+    } else if (zB <= kMinFront) {
+        const double t = (kMinFront - zA) / (zB - zA);
+        pb             = a + (b - a) * t;
+    }
+
+    return projectToScreen(cam, pa, refW, refH, imgMin, imgW, imgH, outA) &&
+           projectToScreen(cam, pb, refW, refH, imgMin, imgW, imgH, outB);
+}
+
+void drawArrow2D(ImDrawList* dl,
+                 const ImVec2& from,
+                 const ImVec2& to,
+                 ImU32 color,
+                 float thickness = 2.0f,
+                 float headSize = 8.0f) {
+    dl->AddLine(from, to, color, thickness);
+    const float dx  = to.x - from.x;
+    const float dy  = to.y - from.y;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len <= 2.0f) {
+        return;
+    }
+    const float ux = dx / len;
+    const float uy = dy / len;
+    const float px = -uy;
+    const float py = ux;
+
+    const float  actualHead = std::min(headSize, len * 0.6f);
+    const ImVec2 base1(to.x - ux * actualHead + px * (actualHead * 0.45f),
+                       to.y - uy * actualHead + py * (actualHead * 0.45f));
+    const ImVec2 base2(to.x - ux * actualHead - px * (actualHead * 0.45f),
+                       to.y - uy * actualHead - py * (actualHead * 0.45f));
+    dl->AddTriangleFilled(to, base1, base2, color);
+}
+
+void drawLabelWithBg(ImDrawList* dl, const ImVec2& pos, const char* text, ImU32 textCol) {
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    dl->AddRectFilled(
+        ImVec2(pos.x - 2.0f, pos.y - 1.0f),
+        ImVec2(pos.x + ts.x + 2.0f, pos.y + ts.y + 1.0f),
+        IM_COL32(15, 18, 25, 195),
+        2.0f
+    );
+    dl->AddText(pos, textCol, text);
+}
+
 } // namespace
 
 GuiApp::~GuiApp() {
@@ -177,6 +272,7 @@ void GuiApp::loadScene(SceneKind kind) {
     m_sceneKind = kind;
     m_baseTransforms.clear();
     m_baseMaterials.clear();
+    m_spotTargets.clear();
 
     if (kind == SceneKind::CalibrationBox) {
         m_scene = TestScenes::buildCalibrationBox(&m_camera);
@@ -188,10 +284,23 @@ void GuiApp::loadScene(SceneKind kind) {
         saveOriginalStateRecursive(obj);
     }
 
-    m_lastPick            = PickResult{};
-    m_lastPickPx          = -1;
-    m_lastPickPy          = -1;
-    m_selectedObjectIndex = m_scene.objects().empty() ? -1 : 0;
+    const auto& lights = m_scene.lights();
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        if (const auto* sp = dynamic_cast<const SpotLight*>(lights[i].get())) {
+            const Point3 tgt = sp->position() + sp->direction() * 5.0;
+            m_spotTargets[i] = {
+                static_cast<float>(tgt.x),
+                static_cast<float>(tgt.y),
+                static_cast<float>(tgt.z)
+            };
+        }
+    }
+
+    m_lastPick              = PickResult{};
+    m_lastPickPx            = -1;
+    m_lastPickPy            = -1;
+    m_selectedObjectIndex   = m_scene.objects().empty() ? -1 : 0;
+    m_autoSyncPivotToCenter = true;
     m_statusMessage.clear();
     m_statusIsError = false;
 
@@ -243,6 +352,12 @@ void GuiApp::syncObjectInputsFromSelection() {
     m_targetPos[0]      = static_cast<float>(center.x);
     m_targetPos[1]      = static_cast<float>(center.y);
     m_targetPos[2]      = static_cast<float>(center.z);
+
+    if (m_autoSyncPivotToCenter) {
+        m_pivotPos[0] = static_cast<float>(center.x);
+        m_pivotPos[1] = static_cast<float>(center.y);
+        m_pivotPos[2] = static_cast<float>(center.z);
+    }
 
     Object3D* matTarget = findEditableMaterialTarget(rootObj);
     if (matTarget != nullptr && matTarget->material() != nullptr) {
@@ -531,6 +646,11 @@ void GuiApp::drawSceneAndRenderTab() {
         markSceneDirty(false);
     }
 
+    ImGui::SeparatorText("Guias Visuais no Viewport (Overlay)");
+    ImGui::Checkbox("Mostrar Origem (0,0,0) e Eixos XYZ", &m_showOriginGizmo);
+    ImGui::Checkbox("Mostrar Posicao e Direcao das Luzes", &m_showLightGizmos);
+    ImGui::Checkbox("Mostrar Pivo de Transformacao", &m_showPivotGizmo);
+
     if (ImGui::Button("Forcar Re-render Completo")) {
         markSceneDirty(false);
     }
@@ -700,8 +820,60 @@ void GuiApp::drawObjectAndPickTab() {
         }
     };
 
+    ImGui::SeparatorText("Pivo de Transformacao (Rotacao / Escala / Shear)");
+    if (ImGui::InputFloat3("Pivo (x,y,z)", m_pivotPos, "%.3f")) {
+        m_autoSyncPivotToCenter = false;
+    }
+    ImGui::Checkbox("Seguir centro AABB automaticamente", &m_autoSyncPivotToCenter);
+
+    auto setPivotPoint = [&](const Point3& pt, bool autoSync) {
+        m_pivotPos[0]           = static_cast<float>(pt.x);
+        m_pivotPos[1]           = static_cast<float>(pt.y);
+        m_pivotPos[2]           = static_cast<float>(pt.z);
+        m_autoSyncPivotToCenter = autoSync;
+    };
+
+    if (ImGui::Button("Centro")) {
+        setPivotPoint(center, true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Base minY")) {
+        setPivotPoint(Point3(center.x, bounds.min.y, center.z), false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Topo maxY")) {
+        setPivotPoint(Point3(center.x, bounds.max.y, center.z), false);
+    }
+
+    if (ImGui::Button("Esq minX")) {
+        setPivotPoint(Point3(bounds.min.x, center.y, center.z), false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Dir maxX")) {
+        setPivotPoint(Point3(bounds.max.x, center.y, center.z), false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Tras minZ")) {
+        setPivotPoint(Point3(center.x, center.y, bounds.min.z), false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Frente maxZ")) {
+        setPivotPoint(Point3(center.x, center.y, bounds.max.z), false);
+    }
+
+    ImGui::BeginDisabled(!m_lastPick.hit);
+    if (ImGui::Button("Ponto do Pick")) {
+        setPivotPoint(m_lastPick.record.point, false);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Origem (0,0,0)")) {
+        setPivotPoint(Point3(0.0, 0.0, 0.0), false);
+    }
+
+    const Point3 pivot(m_pivotPos[0], m_pivotPos[1], m_pivotPos[2]);
+
     ImGui::SeparatorText("Transformacoes ao Vivo (Itens 1.4.1 - 1.4.5)");
-    ImGui::Checkbox("Aplicar rotacao/escala/shear em torno do centro", &m_transformAroundCenter);
 
     ImGui::InputFloat3("Centro Alvo (x,y,z)", m_targetPos, "%.2f");
     if (ImGui::Button("Mover para Coordenada")) {
@@ -727,17 +899,19 @@ void GuiApp::drawObjectAndPickTab() {
             const Transform ry = Transform::rotateY(degToRad(m_rotDegrees[1]));
             const Transform rz = Transform::rotateZ(degToRad(m_rotDegrees[2]));
             const Transform r  = rz * ry * rx;
-            if (!m_transformAroundCenter) {
-                return r * obj->transform();
-            }
-            return Transform::translate(center.x, center.y, center.z) *
+            return Transform::translate(pivot.x, pivot.y, pivot.z) *
                    r *
-                   Transform::translate(-center.x, -center.y, -center.z) *
+                   Transform::translate(-pivot.x, -pivot.y, -pivot.z) *
                    obj->transform();
         });
     }
 
-    if (ImGui::TreeNode("Eixo Arbitrario / Escala / Shear / Espelho")) {
+    if (ImGui::TreeNodeEx("Eixo Arbitrario / Escala / Shear / Espelho", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::Button("Copiar Pivo -> Eixo P0")) {
+            m_arbOrigin[0] = m_pivotPos[0];
+            m_arbOrigin[1] = m_pivotPos[1];
+            m_arbOrigin[2] = m_pivotPos[2];
+        }
         ImGui::InputFloat3("Eixo P0", m_arbOrigin, "%.2f");
         ImGui::InputFloat3("Eixo Dir", m_arbDir, "%.2f");
         ImGui::InputFloat("Angulo (deg)", &m_arbAngleDeg, 5.0f, 15.0f, "%.1f");
@@ -755,10 +929,7 @@ void GuiApp::drawObjectAndPickTab() {
         ImGui::InputFloat3("Escala (sx,sy,sz)", m_scaleVec, "%.2f");
         if (ImGui::Button("Aplicar Escala")) {
             applyTransformOp([&]() {
-                if (m_transformAroundCenter) {
-                    return Transform::scaleAround(center, m_scaleVec[0], m_scaleVec[1], m_scaleVec[2]) * obj->transform();
-                }
-                return Transform::scale(m_scaleVec[0], m_scaleVec[1], m_scaleVec[2]) * obj->transform();
+                return Transform::scaleAround(pivot, m_scaleVec[0], m_scaleVec[1], m_scaleVec[2]) * obj->transform();
             });
         }
 
@@ -767,7 +938,6 @@ void GuiApp::drawObjectAndPickTab() {
         ImGui::InputFloat3("Shear YZ/ZX/ZY", &m_shearParams[3], "%.2f");
         if (ImGui::Button("Aplicar Cisalhamento (+0.5)")) {
             applyTransformOp([&]() {
-                const Point3 pivot = m_transformAroundCenter ? center : Point3(0.0, 0.0, 0.0);
                 return Transform::shear(
                     m_shearParams[0], m_shearParams[1],
                     m_shearParams[2], m_shearParams[3],
@@ -778,6 +948,11 @@ void GuiApp::drawObjectAndPickTab() {
         }
 
         ImGui::Separator();
+        if (ImGui::Button("Copiar Pivo -> Plano P0")) {
+            m_mirrorPoint[0] = m_pivotPos[0];
+            m_mirrorPoint[1] = m_pivotPos[1];
+            m_mirrorPoint[2] = m_pivotPos[2];
+        }
         ImGui::InputFloat3("Plano P0", m_mirrorPoint, "%.2f");
         ImGui::InputFloat3("Plano Normal", m_mirrorNormal, "%.2f");
         if (ImGui::Button("Aplicar Espelho Arbitrario (+0.5)")) {
@@ -915,8 +1090,42 @@ void GuiApp::drawLightsTab() {
                 };
                 if (ImGui::DragFloat3("Direcao", dir, 0.05f)) {
                     sp->setDirection(Vec3(dir[0], dir[1], dir[2]));
+                    const Point3 syncTgt = sp->position() + sp->direction() * 5.0;
+                    m_spotTargets[i]     = {
+                        static_cast<float>(syncTgt.x),
+                        static_cast<float>(syncTgt.y),
+                        static_cast<float>(syncTgt.z)
+                    };
                     markSceneDirty(true);
                 }
+
+                const Point3 defaultTgt = sp->position() + sp->direction() * 5.0;
+                auto [tgtIt, inserted]  = m_spotTargets.try_emplace(
+                    i,
+                    std::array<float, 3>{
+                        static_cast<float>(defaultTgt.x),
+                        static_cast<float>(defaultTgt.y),
+                        static_cast<float>(defaultTgt.z)
+                    }
+                );
+                (void)inserted;
+                auto& target = tgtIt->second;
+                ImGui::InputFloat3("Alvo (x,y,z)", target.data(), "%.2f");
+                if (ImGui::Button("Apontar para Alvo")) {
+                    sp->setTarget(Point3(target[0], target[1], target[2]));
+                    markSceneDirty(false);
+                }
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!m_lastPick.hit);
+                if (ImGui::Button("Apontar para Pick")) {
+                    const Point3 p = m_lastPick.record.point;
+                    target[0]      = static_cast<float>(p.x);
+                    target[1]      = static_cast<float>(p.y);
+                    target[2]      = static_cast<float>(p.z);
+                    sp->setTarget(p);
+                    markSceneDirty(false);
+                }
+                ImGui::EndDisabled();
                 float outerDeg = static_cast<float>(radToDeg(sp->outerCutoffRadians()));
                 float innerDeg = static_cast<float>(radToDeg(sp->innerCutoffRadians()));
                 bool angleChanged = false;
@@ -1025,15 +1234,164 @@ void GuiApp::drawViewportPanel() {
             }
         }
 
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const int   refW = std::max(1, m_targetWidth);
+        const int   refH = std::max(1, m_targetHeight);
+        dl->PushClipRect(imgMin, imgMax, true);
+
+        if (m_showOriginGizmo) {
+            const Point3 originPt(0.0, 0.0, 0.0);
+            const struct AxisInfo {
+                Point3      endPt;
+                ImU32       col;
+                const char* label;
+            } axes[3] = {
+                {Point3(1.6, 0.0, 0.0), IM_COL32(255, 80, 80, 235),  "+X"},
+                {Point3(0.0, 1.6, 0.0), IM_COL32(80, 240, 110, 235), "+Y"},
+                {Point3(0.0, 0.0, 1.6), IM_COL32(90, 165, 255, 235), "+Z"}
+            };
+
+            for (const auto& ax : axes) {
+                ImVec2 s0, s1;
+                if (projectSegment3D(m_camera, originPt, ax.endPt, refW, refH, imgMin, imgW, imgH, s0, s1)) {
+                    drawArrow2D(dl, s0, s1, ax.col, 2.5f, 9.0f);
+                    drawLabelWithBg(dl, ImVec2(s1.x + 4.0f, s1.y - 7.0f), ax.label, ax.col);
+                }
+            }
+
+            ImVec2 originScreen;
+            if (projectToScreen(m_camera, originPt, refW, refH, imgMin, imgW, imgH, originScreen)) {
+                dl->AddCircleFilled(originScreen, 4.5f, IM_COL32(255, 255, 255, 240));
+                dl->AddCircle(originScreen, 6.5f, IM_COL32(20, 20, 25, 240), 12, 1.5f);
+                drawLabelWithBg(dl, ImVec2(originScreen.x + 8.0f, originScreen.y + 4.0f), "O(0,0,0)", IM_COL32(255, 255, 255, 245));
+            }
+
+            // Mini-bussola de orientacao fixa no canto inferior esquerdo do viewport
+            const ImVec2 compassCenter(imgMin.x + 48.0f, imgMax.y - 48.0f);
+            constexpr float compassLen = 28.0f;
+            dl->AddCircleFilled(compassCenter, compassLen + 8.0f, IM_COL32(15, 18, 25, 165), 24);
+            dl->AddCircle(compassCenter, compassLen + 8.0f, IM_COL32(120, 130, 150, 140), 24, 1.0f);
+            const struct CompassAxis {
+                Vec3        dir;
+                ImU32       col;
+                const char* label;
+            } cAxes[3] = {
+                {Vec3(1.0, 0.0, 0.0), IM_COL32(255, 80, 80, 235),  "X"},
+                {Vec3(0.0, 1.0, 0.0), IM_COL32(80, 240, 110, 235), "Y"},
+                {Vec3(0.0, 0.0, 1.0), IM_COL32(90, 165, 255, 235), "Z"}
+            };
+            for (const auto& ca : cAxes) {
+                const float sx = static_cast<float>(dot(ca.dir, m_camera.right())) * compassLen;
+                const float sy = static_cast<float>(-dot(ca.dir, m_camera.up())) * compassLen;
+                const ImVec2 tip(compassCenter.x + sx, compassCenter.y + sy);
+                drawArrow2D(dl, compassCenter, tip, ca.col, 2.0f, 6.0f);
+                dl->AddText(ImVec2(tip.x + 3.0f, tip.y - 6.0f), ca.col, ca.label);
+            }
+        }
+
+        if (m_showLightGizmos) {
+            AABB sceneBounds = AABB::empty();
+            for (const auto& sceneObj : m_scene.objects()) {
+                if (sceneObj) {
+                    sceneBounds.expand(sceneObj->worldBounds());
+                }
+            }
+            const Point3 sceneCenter = sceneBounds.isValid() ? aabbCenter(sceneBounds) : Point3(6.0, 2.5, 5.5);
+
+            for (const auto& light : m_scene.lights()) {
+                if (!light || !light->enabled()) {
+                    continue;
+                }
+                if (const auto* pt = dynamic_cast<const PointLight*>(light.get())) {
+                    ImVec2 sPos;
+                    if (projectToScreen(m_camera, pt->position(), refW, refH, imgMin, imgW, imgH, sPos)) {
+                        dl->AddCircleFilled(sPos, 5.0f, IM_COL32(255, 235, 90, 240));
+                        dl->AddCircle(sPos, 8.0f, IM_COL32(255, 210, 40, 220), 16, 1.5f);
+                        drawLabelWithBg(dl, ImVec2(sPos.x + 9.0f, sPos.y - 7.0f), "Pt", IM_COL32(255, 235, 110, 245));
+                    }
+                } else if (const auto* sp = dynamic_cast<const SpotLight*>(light.get())) {
+                    const Point3 pos = sp->position();
+                    const Vec3   dir = sp->direction().normalized();
+                    const Point3 tip = pos + dir * 2.5;
+                    constexpr ImU32 spotCol     = IM_COL32(255, 175, 45, 240);
+                    constexpr ImU32 spotConeCol = IM_COL32(255, 195, 85, 130);
+
+                    ImVec2 s0, s1;
+                    if (projectSegment3D(m_camera, pos, tip, refW, refH, imgMin, imgW, imgH, s0, s1)) {
+                        drawArrow2D(dl, s0, s1, spotCol, 2.5f, 9.0f);
+                    }
+
+                    // 4 arestas do cone de abertura externa da SpotLight
+                    const Vec3 upRef = (std::abs(dot(dir, Vec3(0.0, 1.0, 0.0))) < 0.95)
+                        ? Vec3(0.0, 1.0, 0.0)
+                        : Vec3(1.0, 0.0, 0.0);
+                    const Vec3 uAxis = cross(dir, upRef).normalized();
+                    const Vec3 vAxis = cross(dir, uAxis).normalized();
+                    const double coneLen = 2.2;
+                    const double coneRad = coneLen * std::tan(sp->outerCutoffRadians());
+                    const Vec3 offsets[4] = {
+                        uAxis * coneRad,
+                        -uAxis * coneRad,
+                        vAxis * coneRad,
+                        -vAxis * coneRad
+                    };
+                    for (const Vec3& off : offsets) {
+                        const Point3 rimPt = pos + dir * coneLen + off;
+                        ImVec2 c0, c1;
+                        if (projectSegment3D(m_camera, pos, rimPt, refW, refH, imgMin, imgW, imgH, c0, c1)) {
+                            dl->AddLine(c0, c1, spotConeCol, 1.2f);
+                        }
+                    }
+
+                    ImVec2 sPos;
+                    if (projectToScreen(m_camera, pos, refW, refH, imgMin, imgW, imgH, sPos)) {
+                        dl->AddCircleFilled(sPos, 5.0f, spotCol);
+                        drawLabelWithBg(dl, ImVec2(sPos.x + 8.0f, sPos.y - 7.0f), "Spot", spotCol);
+                    }
+                } else if (const auto* dLight = dynamic_cast<const DirectionalLight*>(light.get())) {
+                    const Point3 anchor(sceneCenter.x, sceneCenter.y + 2.8, sceneCenter.z);
+                    const Vec3   dir = dLight->direction().normalized();
+                    const Point3 tip = anchor + dir * 2.0;
+                    constexpr ImU32 dirCol = IM_COL32(110, 215, 255, 240);
+
+                    ImVec2 s0, s1;
+                    if (projectSegment3D(m_camera, anchor, tip, refW, refH, imgMin, imgW, imgH, s0, s1)) {
+                        drawArrow2D(dl, s0, s1, dirCol, 2.5f, 9.0f);
+                        drawLabelWithBg(dl, ImVec2(s0.x + 6.0f, s0.y - 16.0f), "Dir", dirCol);
+                    }
+                }
+            }
+        }
+
+        if (m_showPivotGizmo && findSelectedRootObject() != nullptr) {
+            const Point3 pivotPt(m_pivotPos[0], m_pivotPos[1], m_pivotPos[2]);
+            ImVec2 sPivot;
+            if (projectToScreen(m_camera, pivotPt, refW, refH, imgMin, imgW, imgH, sPivot)) {
+                constexpr ImU32 pivotCol = IM_COL32(255, 85, 225, 240);
+                constexpr float r        = 7.0f;
+                const ImVec2 diamond[4] = {
+                    ImVec2(sPivot.x, sPivot.y - r),
+                    ImVec2(sPivot.x + r, sPivot.y),
+                    ImVec2(sPivot.x, sPivot.y + r),
+                    ImVec2(sPivot.x - r, sPivot.y)
+                };
+                dl->AddQuad(diamond[0], diamond[1], diamond[2], diamond[3], pivotCol, 2.0f);
+                dl->AddLine(ImVec2(sPivot.x - 4.0f, sPivot.y), ImVec2(sPivot.x + 4.0f, sPivot.y), pivotCol, 1.5f);
+                dl->AddLine(ImVec2(sPivot.x, sPivot.y - 4.0f), ImVec2(sPivot.x, sPivot.y + 4.0f), pivotCol, 1.5f);
+                drawLabelWithBg(dl, ImVec2(sPivot.x + 9.0f, sPivot.y - 7.0f), "Pivo", pivotCol);
+            }
+        }
+
         if (m_lastPick.hit && m_lastPickRefW > 0 && m_lastPickRefH > 0) {
             const float cx = imgMin.x + ((static_cast<float>(m_lastPickPx) + 0.5f) / static_cast<float>(m_lastPickRefW)) * imgW;
             const float cy = imgMin.y + ((static_cast<float>(m_lastPickPy) + 0.5f) / static_cast<float>(m_lastPickRefH)) * imgH;
-            ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImU32 markerCol = IM_COL32(255, 230, 50, 230);
             dl->AddCircle(ImVec2(cx, cy), 8.0f, markerCol, 16, 2.0f);
             dl->AddLine(ImVec2(cx - 12.0f, cy), ImVec2(cx + 12.0f, cy), markerCol, 1.5f);
             dl->AddLine(ImVec2(cx, cy - 12.0f), ImVec2(cx, cy + 12.0f), markerCol, 1.5f);
         }
+
+        dl->PopClipRect();
     }
 
     ImGui::EndChild();

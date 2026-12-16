@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -119,7 +121,8 @@ private:
     float m_targetPos[3]{5.0f, 2.0f, 5.0f};
     float m_deltaTranslate[3]{0.0f, 0.0f, 0.0f};
     float m_rotDegrees[3]{0.0f, 0.0f, 0.0f};
-    bool  m_transformAroundCenter{true};
+    float m_pivotPos[3]{5.0f, 2.0f, 5.0f};
+    bool  m_autoSyncPivotToCenter{true};
     float m_arbOrigin[3]{5.0f, 2.0f, 5.0f};
     float m_arbDir[3]{0.0f, 1.0f, 0.0f};
     float m_arbAngleDeg{30.0f};
@@ -127,6 +130,12 @@ private:
     float m_shearParams[6]{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float m_mirrorPoint[3]{6.0f, 1.0f, 6.0f};
     float m_mirrorNormal[3]{1.0f, 0.0f, 0.0f};
+
+    // Overlays visuais no viewport e alvos das SpotLights
+    bool m_showOriginGizmo{true};
+    bool m_showLightGizmos{true};
+    bool m_showPivotGizmo{true};
+    std::unordered_map<std::size_t, std::array<float, 3>> m_spotTargets;
 
     float m_matKa[3]{0.1f, 0.1f, 0.1f};
     float m_matKd[3]{0.7f, 0.7f, 0.7f};
