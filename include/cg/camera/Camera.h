@@ -33,14 +33,24 @@ public:
     Ray generateRay(double pixelX, double pixelY, int imageWidth, int imageHeight) const;
 
     const Point3&  eye() const { return m_eye; }
+    const Point3&  at() const { return m_at; }
+    const Point3&  upPoint() const { return m_upPoint; }
     const Vec3&    right() const { return m_ic; }
     const Vec3&    up() const { return m_jc; }
     const Vec3&    back() const { return m_kc; } // Olha na direção -m_kc
     double         focalDistance() const { return m_focalDistance; }
+    double         xmin() const { return m_xmin; }
+    double         xmax() const { return m_xmax; }
+    double         ymin() const { return m_ymin; }
+    double         ymax() const { return m_ymax; }
     ProjectionType projection() const { return m_projection; }
+    double         obliqueScaleL() const { return m_obliqueScaleL; }
+    double         obliqueAngleRad() const { return m_obliqueAngleRad; }
 
 private:
     Point3         m_eye{6.0, 5.0, 12.0};
+    Point3         m_at{6.0, 3.0, 5.0};
+    Point3         m_upPoint{6.0, 6.0, 12.0};
     Vec3           m_ic{1.0, 0.0, 0.0}; // +X da câmera (direita)
     Vec3           m_jc{0.0, 1.0, 0.0}; // +Y da câmera (cima)
     Vec3           m_kc{0.0, 0.0, 1.0}; // +Z da câmera (atrás; visada em -kc)

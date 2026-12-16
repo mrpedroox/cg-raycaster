@@ -17,11 +17,13 @@ find_package(OpenMP)
 # ==============================================================================
 set(CG_CORE_SOURCES
     src/camera/Camera.cpp
+    src/camera/CameraPresets.cpp
     src/geometry/CompositeObject.cpp
     src/geometry/Object3D.cpp
     src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
     src/math/Mat4.cpp
+    src/picking/Picker.cpp
     src/render/ImageBuffer.cpp
     src/render/PhongShader.cpp
     src/render/Renderer.cpp
@@ -67,10 +69,44 @@ target_link_libraries(raycaster_cli PRIVATE cg_core)
 # Executável GUI opcional (Marco M4: GLFW + OpenGL3 + Dear ImGui via FetchContent)
 # ==============================================================================
 if(CG_BUILD_GUI)
-    message(STATUS "CG_BUILD_GUI=ON: suporte a GLFW + OpenGL3 + Dear ImGui sera habilitado no Marco M4.")
-    # include(FetchContent)
-    # FetchContent_Declare(glfw ...)
-    # FetchContent_Declare(imgui ...)
+    include(FetchContent)
+    find_package(OpenGL REQUIRED)
+
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG        3.4
+    )
+    FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG        v1.91.5
+    )
+    FetchContent_MakeAvailable(glfw imgui)
+
+    add_library(imgui_lib STATIC
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+    )
+    target_include_directories(imgui_lib PUBLIC
+        ${imgui_SOURCE_DIR}
+        ${imgui_SOURCE_DIR}/backends
+    )
+    target_link_libraries(imgui_lib PUBLIC glfw OpenGL::GL)
+
+    add_executable(raycaster_gui
+        src/ui/GuiApp.cpp
+        apps/main_gui.cpp
+    )
+    target_link_libraries(raycaster_gui PRIVATE cg_core imgui_lib glfw OpenGL::GL)
 endif()
 
 # ==============================================================================
@@ -86,4 +122,8 @@ if(CG_BUILD_TESTS)
     add_executable(test_octant_validation tests/test_octant_validation.cpp)
     target_link_libraries(test_octant_validation PRIVATE cg_core)
     add_test(NAME test_octant_validation COMMAND test_octant_validation)
+
+    add_executable(test_camera_picker tests/test_camera_picker.cpp)
+    target_link_libraries(test_camera_picker PRIVATE cg_core)
+    add_test(NAME test_camera_picker COMMAND test_camera_picker)
 endif()
