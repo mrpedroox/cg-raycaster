@@ -1,5 +1,5 @@
 #include "cg/transform/Transform.h"
-
+#include <cmath>
 #include <stdexcept>
 
 namespace cg {
