@@ -62,7 +62,7 @@ if(OpenMP_CXX_FOUND)
 endif()
 
 if(MSVC)
-    target_compile_options(cg_core PUBLIC /W4)
+    target_compile_options(cg_core PUBLIC /W4 /utf-8)
 else()
     target_compile_options(cg_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()

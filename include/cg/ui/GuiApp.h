@@ -17,6 +17,7 @@
 #include "cg/transform/Transform.h"
 
 struct GLFWwindow;
+struct ImFont;
 
 namespace cg {
 
@@ -28,22 +29,51 @@ public:
     GuiApp(const GuiApp&) = delete;
     GuiApp& operator=(const GuiApp&) = delete;
 
-    // Se smokeTestFrames > 0, renderiza N frames, salva screenshot/render e encerra automaticamente
-    int run(int smokeTestFrames = 0, const std::string& smokeOutPath = "");
+    // Se smokeTestFrames > 0, renderiza N frames, salva render (e opcionalmente captura da UI) e encerra
+    int run(int smokeTestFrames = 0,
+            const std::string& smokeOutPath = "",
+            const std::string& uiScreenshotPath = "");
 
 private:
     enum class PivotPreset {
-        Center    = 0, // Centroide da AABB (padrão)
-        BaseMinY  = 1, // Base apoiada no chão (cx, min.y, cz) -> cresce/cisalha sem atravessar o chão!
-        LeftMinX  = 2, // Face esquerda (min.x, cy, cz) -> estica só para a direita (+X)!
-        RightMaxX = 3, // Face direita (max.x, cy, cz) -> estica só para a esquerda (-X)!
-        EdgeMaxXY = 4, // Quina direita-base (max.x, min.y, cz) -> tomba garrafa/cone pela borda!
-        LastPick  = 5, // Ponto exato clicado no último Pick
-        Origin000 = 6, // Origem (0, 0, 0) do mundo
-        Custom    = 7  // Digitado livremente pelo usuário
+        Center      = 0, // Centroide da AABB (padrão)
+        BaseMinY    = 1, // Base apoiada no chão (cx, min.y, cz) -> cresce/cisalha sem atravessar o chão
+        TopMaxY     = 2, // Topo superior (cx, max.y, cz)
+        LeftMinX    = 3, // Face esquerda (min.x, cy, cz) -> estica só para a direita (+X)
+        RightMaxX   = 4, // Face direita (max.x, cy, cz) -> estica só para a esquerda (-X)
+        EdgeMinXMinY = 5,// Quina esquerda-base (min.x, min.y, cz)
+        EdgeMaxXY   = 6, // Quina direita-base (max.x, min.y, cz) -> tomba garrafa/cone pela borda
+        TopLeft     = 7, // Quina esquerda-topo (min.x, max.y, cz)
+        TopRight    = 8, // Quina direita-topo (max.x, max.y, cz)
+        LastPick    = 9, // Ponto exato clicado no último Pick
+        Origin000   = 10,// Origem (0, 0, 0) do mundo
+        Custom      = 11 // Digitado livremente pelo usuário
+    };
+
+    enum class InspectorSection {
+        Geometry   = 0,
+        Appearance = 1,
+        Lighting   = 2,
+        Camera     = 3
+    };
+
+    enum class TransformTool {
+        Move   = 0,
+        Rotate = 1,
+        Scale  = 2,
+        Shear  = 3,
+        Mirror = 4
+    };
+
+    enum class OutlinerFilter {
+        Objects = 0,
+        Lights  = 1
     };
 
     bool initWindowAndImGui();
+    void loadTypography();
+    void applyTheme(bool lightPaperTheme);
+    void captureWindowFramebufferPPM(const std::string& outPath) const;
     void shutdown();
 
     void loadScene(SceneId id);
@@ -60,11 +90,19 @@ private:
 
     void handleKeyboardNavigation(double dtSeconds);
     void drawMainUi();
-    void drawSceneAndRenderTab();
-    void drawCameraTab();
-    void drawObjectAndPickTab();
-    void drawLightsTab();
-    void drawViewportPanel();
+    void drawTopHeaderBar();
+    void drawWorkspaceLeftStage(float width);
+    void drawViewportCanvas(float height);
+    void drawQuickProjectionRibbon();
+    void drawPickTelemetryStrip();
+    void drawWorkspaceRightDock();
+    void drawSceneOutlinerCard(float height);
+    void drawInspectorCard();
+    void drawPivotAnchorWidget(const AABB& bounds);
+    void drawGeometryInspector();
+    void drawAppearanceInspector();
+    void drawLightingInspector();
+    void drawCameraInspector();
 
     Object3D* findSelectedRootObject();
     Object3D* findActiveTransformTarget();
@@ -76,9 +114,18 @@ private:
     void      revalidateFirstOctant();
 
     GLFWwindow*  m_window{nullptr};
+    ImFont*      m_fontRegular{nullptr};
+    ImFont*      m_fontBold{nullptr};
     unsigned int m_glTexture{0};
     int          m_texWidth{0};
     int          m_texHeight{0};
+
+    // Tema e navegação visual da bancada
+    bool             m_lightPaperTheme{true}; // Default: Papel Técnico & Terracota (diferente do padrão dark de IA)
+    InspectorSection m_inspectorSection{InspectorSection::Geometry};
+    TransformTool    m_transformTool{TransformTool::Move};
+    OutlinerFilter   m_outlinerFilter{OutlinerFilter::Objects};
+    int              m_focusedLightIndex{0};
 
     SceneId     m_sceneId{SceneId::BlockedStreetFinal};
     Scene       m_scene;
@@ -111,14 +158,15 @@ private:
     std::string m_statusMessage;
     bool        m_statusIsError{false};
 
-    // Seleção e Pick
-    PickResult m_lastPick;
-    int        m_lastPickPx{-1};
-    int        m_lastPickPy{-1};
-    int        m_lastPickRefW{0};
-    int        m_lastPickRefH{0};
-    int        m_selectedObjectIndex{-1};
-    bool       m_editWholeGroup{true}; // true = move/pinta CompositeObject inteiro; false = sub-peça folha
+    // Seleção e Pick (suporta seleção tanto por clique no canvas quanto pela Árvore da Cena)
+    PickResult      m_lastPick;
+    int             m_lastPickPx{-1};
+    int             m_lastPickPy{-1};
+    int             m_lastPickRefW{0};
+    int             m_lastPickRefH{0};
+    int             m_selectedObjectIndex{-1};
+    const Object3D* m_selectedSubObject{nullptr};
+    bool            m_editWholeGroup{true}; // true = CompositeObject inteiro; false = sub-peça selecionada
 
     // Snapshots originais para reset de transformação e restauração de material/textura
     std::unordered_map<uint32_t, Transform>                       m_baseTransforms;
