@@ -52,12 +52,18 @@ private:
     void uploadBufferToTexture(const ImageBuffer& buffer);
 
     void handleKeyboardNavigation(double dtSeconds);
+    void applyCustomStyle();
     void drawMainUi();
-    void drawSceneAndRenderTab();
-    void drawCameraTab();
-    void drawObjectAndPickTab();
-    void drawLightsTab();
-    void drawViewportPanel();
+    void drawTopToolbar();
+    void drawLeftCameraAndLightsPanel(float width);
+    void drawCenterViewportPanel(float width);
+    void drawRightPickAndObjectPanel(float width);
+    void drawCameraSection();
+    void drawProjectionSection();
+    void drawLightsSection();
+    void drawPickSection();
+    void drawObjectMaterialSection();
+    void drawTransformsSection();
 
     Object3D* findSelectedRootObject();
     Object3D* findEditableMaterialTarget(Object3D* rootObj);
@@ -75,10 +81,9 @@ private:
     Renderer    m_renderer;
     ImageBuffer m_lastBuffer{800, 600};
 
-    // Estado de renderizacao adaptativa (preview rapido durante movimento -> alta qualidade ao parar)
-    int  m_targetWidth{640};
-    int  m_targetHeight{480};
-    int  m_targetSpp{1};
+    // Estado de renderizacao adaptativa (preview rapido durante movimento -> resolucao final ao parar)
+    int  m_targetWidth{800};
+    int  m_targetHeight{600};
     bool m_enableShadows{true};
     bool m_dirty{true};
     bool m_isPreviewDirty{false};
@@ -131,10 +136,7 @@ private:
     float m_mirrorPoint[3]{6.0f, 1.0f, 6.0f};
     float m_mirrorNormal[3]{1.0f, 0.0f, 0.0f};
 
-    // Overlays visuais no viewport e alvos das SpotLights
-    bool m_showOriginGizmo{true};
-    bool m_showLightGizmos{true};
-    bool m_showPivotGizmo{true};
+    // Alvos das SpotLights
     std::unordered_map<std::size_t, std::array<float, 3>> m_spotTargets;
 
     float m_matKa[3]{0.1f, 0.1f, 0.1f};

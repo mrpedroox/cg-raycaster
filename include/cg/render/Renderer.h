@@ -9,7 +9,6 @@ namespace cg {
 struct RenderConfig {
     int  width{800};
     int  height{600};
-    int  samplesPerAxis{1}; // 1 = rápido; 2 = SSAA 2x2 para entrega final
     bool enableShadows{true};
 };
 

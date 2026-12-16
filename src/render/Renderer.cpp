@@ -11,8 +11,6 @@ ImageBuffer Renderer::render(const Scene& scene,
                              const RenderConfig& cfg) const {
     const int width  = std::max(1, cfg.width);
     const int height = std::max(1, cfg.height);
-    const int sppAxis = std::max(1, cfg.samplesPerAxis);
-    const double invTotalSamples = 1.0 / static_cast<double>(sppAxis * sppAxis);
 
     ImageBuffer buffer(width, height);
 
@@ -23,33 +21,19 @@ ImageBuffer Renderer::render(const Scene& scene,
 #endif
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            Color accumulatedColor(0.0, 0.0, 0.0);
+            const Ray primaryRay = camera.generateRay(
+                static_cast<double>(x) + 0.5,
+                static_cast<double>(y) + 0.5,
+                width,
+                height
+            );
 
-            // Supersampling Anti-Aliasing regular (SSAA N x N):
-            // - samplesPerAxis == 1: 1 raio central em (x + 0.5, y + 0.5) (preview rápido na GUI)
-            // - samplesPerAxis == 2: 4 sub-raios regulares por pixel (bordas suaves na entrega final)
-            for (int sy = 0; sy < sppAxis; ++sy) {
-                const double offsetY = (static_cast<double>(sy) + 0.5) / static_cast<double>(sppAxis);
-                for (int sx = 0; sx < sppAxis; ++sx) {
-                    const double offsetX = (static_cast<double>(sx) + 0.5) / static_cast<double>(sppAxis);
+            HitRecord rec;
+            const Color pixelColor = scene.intersect(primaryRay, EPSILON, INF, rec)
+                ? PhongShader::shade(rec, scene, cfg.enableShadows)
+                : scene.backgroundColor();
 
-                    const Ray primaryRay = camera.generateRay(
-                        static_cast<double>(x) + offsetX,
-                        static_cast<double>(y) + offsetY,
-                        width,
-                        height
-                    );
-
-                    HitRecord rec;
-                    if (scene.intersect(primaryRay, EPSILON, INF, rec)) {
-                        accumulatedColor += PhongShader::shade(rec, scene, cfg.enableShadows);
-                    } else {
-                        accumulatedColor += scene.backgroundColor();
-                    }
-                }
-            }
-
-            buffer.setPixel(x, y, clampColor(accumulatedColor * invTotalSamples));
+            buffer.setPixel(x, y, clampColor(pixelColor));
         }
     }
 

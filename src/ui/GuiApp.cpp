@@ -1,12 +1,12 @@
 #include "cg/ui/GuiApp.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <exception>
 #include <functional>
 #include <iostream>
-#include <sstream>
 #include <type_traits>
 #include <vector>
 
@@ -55,99 +55,45 @@ Point3 aabbCenter(const AABB& b) {
     );
 }
 
-bool projectToScreen(const Camera& cam,
-                     const Point3& worldPoint,
-                     int refW,
-                     int refH,
-                     const ImVec2& imgMin,
-                     float imgW,
-                     float imgH,
-                     ImVec2& outScreen) {
-    double px = 0.0;
-    double py = 0.0;
-    if (!cam.projectPoint(worldPoint, refW, refH, px, py)) {
-        return false;
-    }
-    if (!std::isfinite(px) || !std::isfinite(py)) {
-        return false;
-    }
-    const float sx = imgMin.x + static_cast<float>(px / static_cast<double>(refW)) * imgW;
-    const float sy = imgMin.y + static_cast<float>(py / static_cast<double>(refH)) * imgH;
-    if (!std::isfinite(sx) || !std::isfinite(sy) ||
-        sx < -10000.0f || sx > 10000.0f || sy < -10000.0f || sy > 10000.0f) {
-        return false;
-    }
-    outScreen = ImVec2(sx, sy);
-    return true;
+bool primaryButton(const char* label, const ImVec2& size = ImVec2(-FLT_MIN, 0.0f)) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.49f, 0.45f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.61f, 0.56f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.09f, 0.39f, 0.35f, 1.00f));
+    const bool clicked = ImGui::Button(label, size);
+    ImGui::PopStyleColor(3);
+    return clicked;
 }
 
-bool projectSegment3D(const Camera& cam,
-                      const Point3& a,
-                      const Point3& b,
-                      int refW,
-                      int refH,
-                      const ImVec2& imgMin,
-                      float imgW,
-                      float imgH,
-                      ImVec2& outA,
-                      ImVec2& outB) {
-    constexpr double kMinFront = 0.05;
-    const double zA = -dot(a - cam.eye(), cam.back());
-    const double zB = -dot(b - cam.eye(), cam.back());
-
-    if (zA <= kMinFront && zB <= kMinFront) {
-        return false;
+bool selectableSegmentButton(const char* label, bool active, const ImVec2& size = ImVec2(-FLT_MIN, 0.0f)) {
+    if (active) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.50f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.19f, 0.64f, 0.59f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.45f, 0.41f, 1.00f));
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.21f, 0.27f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.28f, 0.36f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.18f, 0.23f, 1.00f));
     }
-
-    Point3 pa = a;
-    Point3 pb = b;
-    if (zA <= kMinFront) {
-        const double t = (kMinFront - zA) / (zB - zA);
-        pa             = a + (b - a) * t;
-    } else if (zB <= kMinFront) {
-        const double t = (kMinFront - zA) / (zB - zA);
-        pb             = a + (b - a) * t;
-    }
-
-    return projectToScreen(cam, pa, refW, refH, imgMin, imgW, imgH, outA) &&
-           projectToScreen(cam, pb, refW, refH, imgMin, imgW, imgH, outB);
+    const bool clicked = ImGui::Button(label, size);
+    ImGui::PopStyleColor(3);
+    return clicked;
 }
 
-void drawArrow2D(ImDrawList* dl,
-                 const ImVec2& from,
-                 const ImVec2& to,
-                 ImU32 color,
-                 float thickness = 2.0f,
-                 float headSize = 8.0f) {
-    dl->AddLine(from, to, color, thickness);
-    const float dx  = to.x - from.x;
-    const float dy  = to.y - from.y;
-    const float len = std::sqrt(dx * dx + dy * dy);
-    if (len <= 2.0f) {
-        return;
-    }
-    const float ux = dx / len;
-    const float uy = dy / len;
-    const float px = -uy;
-    const float py = ux;
-
-    const float  actualHead = std::min(headSize, len * 0.6f);
-    const ImVec2 base1(to.x - ux * actualHead + px * (actualHead * 0.45f),
-                       to.y - uy * actualHead + py * (actualHead * 0.45f));
-    const ImVec2 base2(to.x - ux * actualHead - px * (actualHead * 0.45f),
-                       to.y - uy * actualHead - py * (actualHead * 0.45f));
-    dl->AddTriangleFilled(to, base1, base2, color);
+void sectionHeader(const char* title) {
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.87f, 0.82f, 1.00f));
+    ImGui::TextUnformatted(title);
+    ImGui::PopStyleColor();
+    ImGui::Separator();
 }
 
-void drawLabelWithBg(ImDrawList* dl, const ImVec2& pos, const char* text, ImU32 textCol) {
-    const ImVec2 ts = ImGui::CalcTextSize(text);
-    dl->AddRectFilled(
-        ImVec2(pos.x - 2.0f, pos.y - 1.0f),
-        ImVec2(pos.x + ts.x + 2.0f, pos.y + ts.y + 1.0f),
-        IM_COL32(15, 18, 25, 195),
-        2.0f
-    );
-    dl->AddText(pos, textCol, text);
+const char* projectionLabel(ProjectionType type) {
+    switch (type) {
+        case ProjectionType::Perspective:  return "Perspectiva";
+        case ProjectionType::Orthographic: return "Ortografica";
+        case ProjectionType::Oblique:      return "Obliqua";
+    }
+    return "Perspectiva";
 }
 
 } // namespace
@@ -185,7 +131,7 @@ int GuiApp::run() {
         int fbHeight = 0;
         glfwGetFramebufferSize(m_window, &fbWidth, &fbHeight);
         glViewport(0, 0, fbWidth, fbHeight);
-        glClearColor(0.08f, 0.09f, 0.12f, 1.0f);
+        glClearColor(0.086f, 0.098f, 0.125f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -210,7 +156,7 @@ bool GuiApp::initWindowAndImGui() {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
 
-    m_window = glfwCreateWindow(1360, 820, "CG Ray Caster - Interface Interativa (Membro C)", nullptr, nullptr);
+    m_window = glfwCreateWindow(1440, 860, "CG Ray Caster - Interface Interativa", nullptr, nullptr);
     if (m_window == nullptr) {
         std::cerr << "Falha ao criar janela GLFW.\n";
         glfwTerminate();
@@ -222,20 +168,69 @@ bool GuiApp::initWindowAndImGui() {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui::StyleColorsDark();
+    applyCustomStyle();
 
     ImGui_ImplGlfw_InitForOpenGL(m_window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
 
     glGenTextures(1, &m_glTexture);
     glBindTexture(GL_TEXTURE_2D, m_glTexture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     return true;
+}
+
+void GuiApp::applyCustomStyle() {
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+
+    style.WindowRounding    = 0.0f;
+    style.ChildRounding     = 8.0f;
+    style.FrameRounding     = 6.0f;
+    style.PopupRounding     = 6.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.GrabRounding      = 5.0f;
+
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize  = 1.0f;
+    style.FrameBorderSize  = 0.0f;
+
+    style.WindowPadding    = ImVec2(10.0f, 10.0f);
+    style.FramePadding     = ImVec2(9.0f, 5.5f);
+    style.ItemSpacing      = ImVec2(8.0f, 6.5f);
+    style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
+    style.ScrollbarSize    = 12.0f;
+
+    ImVec4* c = style.Colors;
+    c[ImGuiCol_Text]                 = ImVec4(0.92f, 0.94f, 0.97f, 1.00f);
+    c[ImGuiCol_TextDisabled]         = ImVec4(0.55f, 0.60f, 0.68f, 1.00f);
+    c[ImGuiCol_WindowBg]             = ImVec4(0.09f, 0.10f, 0.13f, 1.00f);
+    c[ImGuiCol_ChildBg]              = ImVec4(0.12f, 0.14f, 0.18f, 1.00f);
+    c[ImGuiCol_PopupBg]              = ImVec4(0.13f, 0.15f, 0.20f, 0.98f);
+    c[ImGuiCol_Border]               = ImVec4(0.22f, 0.26f, 0.33f, 0.85f);
+    c[ImGuiCol_FrameBg]              = ImVec4(0.17f, 0.20f, 0.25f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]       = ImVec4(0.22f, 0.26f, 0.33f, 1.00f);
+    c[ImGuiCol_FrameBgActive]        = ImVec4(0.25f, 0.30f, 0.38f, 1.00f);
+    c[ImGuiCol_TitleBg]              = ImVec4(0.11f, 0.13f, 0.17f, 1.00f);
+    c[ImGuiCol_TitleBgActive]        = ImVec4(0.14f, 0.17f, 0.22f, 1.00f);
+    c[ImGuiCol_ScrollbarBg]          = ImVec4(0.10f, 0.11f, 0.14f, 1.00f);
+    c[ImGuiCol_ScrollbarGrab]        = ImVec4(0.26f, 0.31f, 0.39f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.32f, 0.38f, 0.48f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.22f, 0.72f, 0.65f, 1.00f);
+    c[ImGuiCol_CheckMark]            = ImVec4(0.26f, 0.78f, 0.70f, 1.00f);
+    c[ImGuiCol_SliderGrab]           = ImVec4(0.22f, 0.68f, 0.61f, 1.00f);
+    c[ImGuiCol_SliderGrabActive]     = ImVec4(0.28f, 0.80f, 0.72f, 1.00f);
+    c[ImGuiCol_Button]               = ImVec4(0.19f, 0.23f, 0.29f, 1.00f);
+    c[ImGuiCol_ButtonHovered]        = ImVec4(0.26f, 0.31f, 0.39f, 1.00f);
+    c[ImGuiCol_ButtonActive]         = ImVec4(0.16f, 0.19f, 0.25f, 1.00f);
+    c[ImGuiCol_Header]               = ImVec4(0.16f, 0.22f, 0.27f, 1.00f);
+    c[ImGuiCol_HeaderHovered]        = ImVec4(0.20f, 0.30f, 0.35f, 1.00f);
+    c[ImGuiCol_HeaderActive]         = ImVec4(0.15f, 0.36f, 0.38f, 1.00f);
+    c[ImGuiCol_Separator]            = ImVec4(0.23f, 0.27f, 0.35f, 0.90f);
 }
 
 void GuiApp::shutdown() {
@@ -454,15 +449,13 @@ void GuiApp::updateRenderIfNeeded() {
         const double aspect = static_cast<double>(m_targetHeight) / static_cast<double>(std::max(1, m_targetWidth));
         cfg.width           = 240;
         cfg.height          = std::max(120, static_cast<int>(std::lround(240.0 * aspect)));
-        cfg.samplesPerAxis  = 1;
         cfg.enableShadows   = m_enableShadows;
         m_isPreviewFrame    = true;
     } else {
-        cfg.width          = m_targetWidth;
-        cfg.height         = m_targetHeight;
-        cfg.samplesPerAxis = m_targetSpp;
-        cfg.enableShadows  = m_enableShadows;
-        m_isPreviewFrame   = false;
+        cfg.width         = m_targetWidth;
+        cfg.height        = m_targetHeight;
+        cfg.enableShadows = m_enableShadows;
+        m_isPreviewFrame  = false;
     }
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -572,90 +565,73 @@ void GuiApp::drawMainUi() {
 
     ImGui::Begin("CG Ray Caster Studio", nullptr, hostFlags);
 
-    const float panelWidth = 430.0f;
-    ImGui::BeginChild("LeftControlPanel", ImVec2(panelWidth, 0.0f), ImGuiChildFlags_Border);
+    drawTopToolbar();
 
-    if (m_firstOctantValid) {
-        ImGui::TextColored(ImVec4(0.25f, 0.9f, 0.35f, 1.0f), "[OK] 1o Octante (x, y, z > 0)");
-    } else {
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "[ALERTA] Violacao do 1o Octante!");
-        if (ImGui::IsItemHovered() && !m_octantReport.empty()) {
-            ImGui::SetTooltip("%s", m_octantReport.c_str());
-        }
-    }
+    const float availW  = ImGui::GetContentRegionAvail().x;
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float leftW   = std::clamp(availW * 0.245f, 300.0f, 360.0f);
+    const float rightW  = std::clamp(availW * 0.255f, 310.0f, 375.0f);
+    const float centerW = std::max(220.0f, availW - leftW - rightW - 2.0f * spacing);
+
+    drawLeftCameraAndLightsPanel(leftW);
     ImGui::SameLine();
-    ImGui::Text("| Render: %lld ms (%s)", m_lastRenderMs, m_isPreviewFrame ? "preview" : "final");
-
-    if (!m_statusMessage.empty()) {
-        const ImVec4 col = m_statusIsError ? ImVec4(1.0f, 0.4f, 0.3f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f);
-        ImGui::PushStyleColor(ImGuiCol_Text, col);
-        ImGui::TextWrapped("%s", m_statusMessage.c_str());
-        ImGui::PopStyleColor();
-    }
-
-    if (ImGui::BeginTabBar("MainTabs")) {
-        if (ImGui::BeginTabItem("Cena")) {
-            drawSceneAndRenderTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Camera")) {
-            drawCameraTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Objeto / Pick")) {
-            drawObjectAndPickTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Luzes")) {
-            drawLightsTab();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-    ImGui::EndChild();
-
+    drawCenterViewportPanel(centerW);
     ImGui::SameLine();
-    drawViewportPanel();
+    drawRightPickAndObjectPanel(rightW);
 
     ImGui::End();
 }
 
-void GuiApp::drawSceneAndRenderTab() {
-    ImGui::SeparatorText("Cena de Teste");
-    const char* sceneNames[] = {"Primitivas & Textura UV", "Caixa de Calibracao (Spot + Dir)"};
+void GuiApp::drawTopToolbar() {
+    ImGui::BeginChild("TopToolbar", ImVec2(0.0f, 48.0f), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Cenario:");
+    ImGui::SameLine();
+    const char* sceneNames[] = {"Primitivas & Textura", "Estudio de Iluminacao & Fuga"};
     int sceneIdx = static_cast<int>(m_sceneKind);
-    if (ImGui::Combo("Cena Ativa", &sceneIdx, sceneNames, 2)) {
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::Combo("##CenaAtiva", &sceneIdx, sceneNames, 2)) {
         loadScene(static_cast<SceneKind>(sceneIdx));
     }
 
-    ImGui::SeparatorText("Resolucao e Qualidade");
-    if (ImGui::Button("500x500")) { m_targetWidth = 500; m_targetHeight = 500; markSceneDirty(false); }
+    ImGui::SameLine(0.0f, 14.0f);
+    ImGui::TextDisabled("Resolucao:");
     ImGui::SameLine();
-    if (ImGui::Button("640x480")) { m_targetWidth = 640; m_targetHeight = 480; markSceneDirty(false); }
-    ImGui::SameLine();
-    if (ImGui::Button("800x600")) { m_targetWidth = 800; m_targetHeight = 600; markSceneDirty(false); }
-    ImGui::SameLine();
-    if (ImGui::Button("1000x800")) { m_targetWidth = 1000; m_targetHeight = 800; markSceneDirty(false); }
 
-    bool ssaa2x = (m_targetSpp >= 2);
-    if (ImGui::Checkbox("SSAA 2x2 (Alta Qualidade)", &ssaa2x)) {
-        m_targetSpp = ssaa2x ? 2 : 1;
+    struct ResOption {
+        const char* label;
+        int         w;
+        int         h;
+    };
+    const ResOption resOptions[] = {
+        {"500x500", 500, 500},
+        {"600x600", 600, 600},
+        {"800x600", 800, 600},
+        {"1000x800", 1000, 800}
+    };
+    for (int i = 0; i < 4; ++i) {
+        const bool isActive = (m_targetWidth == resOptions[i].w && m_targetHeight == resOptions[i].h);
+        if (selectableSegmentButton(resOptions[i].label, isActive, ImVec2(76.0f, 0.0f))) {
+            m_targetWidth  = resOptions[i].w;
+            m_targetHeight = resOptions[i].h;
+            markSceneDirty(false);
+        }
+        ImGui::SameLine(0.0f, 4.0f);
+    }
+
+    ImGui::SameLine(0.0f, 10.0f);
+    if (ImGui::Checkbox("Sombras", &m_enableShadows)) {
         markSceneDirty(false);
     }
-    if (ImGui::Checkbox("Sombras (Shadow Rays)", &m_enableShadows)) {
+
+    ImGui::SameLine(0.0f, 12.0f);
+    if (primaryButton("Renderizar", ImVec2(96.0f, 0.0f))) {
         markSceneDirty(false);
     }
 
-    ImGui::SeparatorText("Guias Visuais no Viewport (Overlay)");
-    ImGui::Checkbox("Mostrar Origem (0,0,0) e Eixos XYZ", &m_showOriginGizmo);
-    ImGui::Checkbox("Mostrar Posicao e Direcao das Luzes", &m_showLightGizmos);
-    ImGui::Checkbox("Mostrar Pivo de Transformacao", &m_showPivotGizmo);
-
-    if (ImGui::Button("Forcar Re-render Completo")) {
-        markSceneDirty(false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Exportar PPM")) {
+    ImGui::SameLine(0.0f, 6.0f);
+    if (ImGui::Button("Exportar PPM", ImVec2(108.0f, 0.0f))) {
         const std::string outFile = "output/gui_export.ppm";
         if (ImageWriter::savePPM(outFile, m_lastBuffer, true)) {
             m_statusMessage = "Imagem exportada em: " + outFile;
@@ -666,64 +642,141 @@ void GuiApp::drawSceneAndRenderTab() {
         }
     }
 
-    if (!m_firstOctantValid && !m_octantReport.empty()) {
-        ImGui::SeparatorText("Detalhes da Violacao do 1o Octante");
-        ImGui::TextWrapped("%s", m_octantReport.c_str());
+    ImGui::SameLine(0.0f, 14.0f);
+    if (m_firstOctantValid) {
+        ImGui::TextColored(ImVec4(0.26f, 0.85f, 0.48f, 1.0f), "[1o Octante OK]");
+    } else {
+        ImGui::TextColored(ImVec4(0.98f, 0.36f, 0.36f, 1.0f), "[Violacao 1o Octante]");
+        if (ImGui::IsItemHovered() && !m_octantReport.empty()) {
+            ImGui::SetTooltip("%s", m_octantReport.c_str());
+        }
     }
+    ImGui::SameLine();
+    ImGui::TextDisabled("| %lld ms", m_lastRenderMs);
+
+    ImGui::EndChild();
 }
 
-void GuiApp::drawCameraTab() {
-    ImGui::SeparatorText("Parametros LookAt (Item 2.1)");
-    ImGui::InputFloat3("Eye", m_eyeInput, "%.3f");
-    ImGui::InputFloat3("At", m_atInput, "%.3f");
-    ImGui::InputFloat3("Up point", m_upInput, "%.3f");
-    if (ImGui::Button("Aplicar LookAt")) {
+void GuiApp::drawLeftCameraAndLightsPanel(float width) {
+    ImGui::BeginChild("LeftPanel", ImVec2(width, 0.0f), ImGuiChildFlags_Border);
+
+    if (ImGui::CollapsingHeader("Camera (Posicao, Visada & Janela)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawCameraSection();
+    }
+    if (ImGui::CollapsingHeader("Projecoes, Zoom & Pontos de Fuga", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawProjectionSection();
+    }
+    if (ImGui::CollapsingHeader("Fontes Luminosas", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawLightsSection();
+    }
+
+    ImGui::EndChild();
+}
+
+void GuiApp::drawCameraSection() {
+    ImGui::TextDisabled("Posicao (Eye)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Eye", m_eyeInput, "%.3f");
+
+    ImGui::TextDisabled("Direcionamento (At point)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##At", m_atInput, "%.3f");
+
+    ImGui::TextDisabled("Orientacao (Up point)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Up", m_upInput, "%.3f");
+
+    if (primaryButton("Aplicar Posicao e Visada")) {
         applyCameraLookAtFromInputs();
     }
 
-    ImGui::SeparatorText("Janela e Zoom (Itens 2.2 e 3.1.1)");
-    ImGui::InputFloat("Distancia focal (d)", &m_focalInput, 0.1f, 0.5f, "%.3f");
-    ImGui::InputFloat2("xmin / xmax", &m_windowInput[0], "%.3f");
-    ImGui::InputFloat2("ymin / ymax", &m_windowInput[2], "%.3f");
-    if (ImGui::Button("Aplicar Janela")) {
-        applyCameraWindowFromInputs();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Zoom In (1.25x)")) {
-        m_camera.zoom(1.25);
-        syncCameraInputsFromCamera();
-        markSceneDirty(false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Zoom Out (0.8x)")) {
-        m_camera.zoom(0.8);
-        syncCameraInputsFromCamera();
-        markSceneDirty(false);
+    sectionHeader("Janela & Distancia Focal");
+    ImGui::TextDisabled("Distancia focal (d)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat("##Focal", &m_focalInput, 0.1f, 0.5f, "%.3f");
+
+    if (ImGui::BeginTable("WindowLimits", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextDisabled("xmin / xmax");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputFloat2("##WinX", &m_windowInput[0], "%.2f");
+
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("ymin / ymax");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputFloat2("##WinY", &m_windowInput[2], "%.2f");
+        ImGui::EndTable();
     }
 
-    ImGui::SeparatorText("Projecao (Itens 3.1 - 3.3)");
-    const char* projNames[] = {"Perspectiva", "Ortografica (+0.5)", "Obliqua (+0.5)"};
-    if (ImGui::Combo("Tipo de Projecao", &m_projectionIdx, projNames, 3)) {
-        switch (m_projectionIdx) {
-            case 0: m_camera.setProjection(ProjectionType::Perspective); break;
-            case 1: m_camera.setProjection(ProjectionType::Orthographic); break;
-            case 2: m_camera.setProjection(ProjectionType::Oblique); break;
+    if (ImGui::Button("Aplicar Janela de Visao", ImVec2(-FLT_MIN, 0.0f))) {
+        applyCameraWindowFromInputs();
+    }
+}
+
+void GuiApp::drawProjectionSection() {
+    ImGui::TextDisabled("Campo de Visao (Zoom)");
+    if (ImGui::BeginTable("ZoomGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Zoom Out (+ FOV)", ImVec2(-FLT_MIN, 0.0f))) {
+            m_camera.zoom(0.8);
+            syncCameraInputsFromCamera();
+            markSceneDirty(false);
         }
-        markSceneDirty(false);
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("Zoom In (- FOV)", ImVec2(-FLT_MIN, 0.0f))) {
+            m_camera.zoom(1.25);
+            syncCameraInputsFromCamera();
+            markSceneDirty(false);
+        }
+        ImGui::EndTable();
+    }
+
+    sectionHeader("Tipo de Projecao");
+    if (ImGui::BeginTable("ProjTypeGrid", 3, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (selectableSegmentButton("Perspectiva", m_projectionIdx == 0)) {
+            m_projectionIdx = 0;
+            m_camera.setProjection(ProjectionType::Perspective);
+            markSceneDirty(false);
+        }
+        ImGui::TableSetColumnIndex(1);
+        if (selectableSegmentButton("Ortografica", m_projectionIdx == 1)) {
+            m_projectionIdx = 1;
+            m_camera.setProjection(ProjectionType::Orthographic);
+            markSceneDirty(false);
+        }
+        ImGui::TableSetColumnIndex(2);
+        if (selectableSegmentButton("Obliqua", m_projectionIdx == 2)) {
+            m_projectionIdx = 2;
+            m_camera.setProjection(ProjectionType::Oblique);
+            markSceneDirty(false);
+        }
+        ImGui::EndTable();
     }
 
     if (m_projectionIdx == 2) {
         bool changedOblique = false;
+        ImGui::SetNextItemWidth(-95.0f);
         changedOblique |= ImGui::SliderFloat("Fator L", &m_obliqueScaleL, 0.0f, 1.5f, "%.2f");
-        changedOblique |= ImGui::SliderFloat("Angulo (graus)", &m_obliqueAngleDeg, 0.0f, 360.0f, "%.1f");
-        if (ImGui::Button("Cavalier (L=1.0)")) {
-            m_obliqueScaleL = 1.0f;
-            changedOblique  = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cabinet (L=0.5)")) {
-            m_obliqueScaleL = 0.5f;
-            changedOblique  = true;
+        ImGui::SetNextItemWidth(-95.0f);
+        changedOblique |= ImGui::SliderFloat("Angulo (deg)", &m_obliqueAngleDeg, 0.0f, 360.0f, "%.1f");
+
+        if (ImGui::BeginTable("ObliquePresets", 2, ImGuiTableFlags_SizingStretchSame)) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            if (selectableSegmentButton("Cavalier (L=1.0)", std::abs(m_obliqueScaleL - 1.0f) < 0.02f)) {
+                m_obliqueScaleL = 1.0f;
+                changedOblique  = true;
+            }
+            ImGui::TableSetColumnIndex(1);
+            if (selectableSegmentButton("Cabinet (L=0.5)", std::abs(m_obliqueScaleL - 0.5f) < 0.02f)) {
+                m_obliqueScaleL = 0.5f;
+                changedOblique  = true;
+            }
+            ImGui::EndTable();
         }
         if (changedOblique) {
             m_camera.setObliqueParams(m_obliqueScaleL, degToRad(m_obliqueAngleDeg));
@@ -731,289 +784,66 @@ void GuiApp::drawCameraTab() {
         }
     }
 
-    ImGui::SeparatorText("Presets (Pontos de Fuga & Projecoes)");
-    if (ImGui::Button("Padrao")) { applyPreset(CameraPresetId::DefaultPerspective); }
-    ImGui::SameLine();
-    if (ImGui::Button("1 Ponto Fuga")) { applyPreset(CameraPresetId::OnePointPerspective); }
-    ImGui::SameLine();
-    if (ImGui::Button("2 Pontos Fuga")) { applyPreset(CameraPresetId::TwoPointPerspective); }
-
-    if (ImGui::Button("3+ Pontos Fuga")) { applyPreset(CameraPresetId::ThreePointPerspective); }
-    ImGui::SameLine();
-    if (ImGui::Button("Ortografica")) { applyPreset(CameraPresetId::Orthographic); }
-    ImGui::SameLine();
-    if (ImGui::Button("Cavalier")) { applyPreset(CameraPresetId::ObliqueCavalier); }
-    if (ImGui::Button("Cabinet")) { applyPreset(CameraPresetId::ObliqueCabinet); }
-
-    ImGui::SeparatorText("Navegacao 6-DOF (Teclado / Mouse Direito)");
-    ImGui::TextWrapped("W/S: frente/tras | A/D: esq/dir | Q/E: baixo/cima | Setas ou Botao Direito: girar | Z/X: roll");
-    ImGui::SliderFloat("Vel. Movimento", &m_navMoveSpeed, 0.5f, 15.0f, "%.1f");
-    ImGui::SliderFloat("Vel. Rotacao (deg/s)", &m_navRotSpeedDeg, 10.0f, 120.0f, "%.0f");
-}
-
-void GuiApp::drawObjectAndPickTab() {
-    ImGui::SeparatorText("Ultimo Pick (Clique na Imagem)");
-    if (m_lastPick.hit) {
-        const HitRecord& rec = m_lastPick.record;
-        ImGui::Text("Pixel: (%d, %d) em %dx%d", m_lastPickPx, m_lastPickPy, m_lastPickRefW, m_lastPickRefH);
-        ImGui::Text("rootObject: %s (id=%u)",
-                    rec.rootObject ? rec.rootObject->name().c_str() : "<null>",
-                    rec.rootObject ? rec.rootObject->id() : 0);
-        ImGui::Text("object: %s (%s)",
-                    rec.object ? rec.object->name().c_str() : "<null>",
-                    rec.object ? rec.object->typeName() : "<null>");
-        ImGui::Text("material: %s", rec.material ? rec.material->name.c_str() : "<null>");
-        ImGui::Text("Ponto (mundo): (%.3f, %.3f, %.3f)", rec.point.x, rec.point.y, rec.point.z);
-        ImGui::Text("Normal: (%.3f, %.3f, %.3f) | t=%.3f", rec.normal.x, rec.normal.y, rec.normal.z, rec.t);
-        ImGui::Text("UV: (%.3f, %.3f)", rec.u, rec.v);
-    } else {
-        ImGui::TextDisabled("Clique em um objeto no viewport para inspecionar.");
-    }
-
-    ImGui::SeparatorText("Objeto Selecionado");
-    const auto& objs = m_scene.objects();
-    if (objs.empty()) {
-        ImGui::TextDisabled("Cena sem objetos.");
-        return;
-    }
-
-    const std::string previewLabel = (m_selectedObjectIndex >= 0 && m_selectedObjectIndex < static_cast<int>(objs.size()))
-        ? objs[static_cast<std::size_t>(m_selectedObjectIndex)]->name()
-        : "<Selecione>";
-
-    if (ImGui::BeginCombo("Objeto", previewLabel.c_str())) {
-        for (int i = 0; i < static_cast<int>(objs.size()); ++i) {
-            const bool isSelected = (i == m_selectedObjectIndex);
-            if (ImGui::Selectable(objs[static_cast<std::size_t>(i)]->name().c_str(), isSelected)) {
-                m_selectedObjectIndex = i;
-                syncObjectInputsFromSelection();
-            }
-            if (isSelected) {
-                ImGui::SetItemDefaultFocus();
-            }
+    sectionHeader("Pontos de Fuga & Vistas Calibradas");
+    if (ImGui::BeginTable("VanishingGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Perspectiva Padrao", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::DefaultPerspective);
         }
-        ImGui::EndCombo();
-    }
-
-    Object3D* obj = findSelectedRootObject();
-    if (obj == nullptr) {
-        return;
-    }
-
-    const AABB bounds   = obj->worldBounds();
-    const Point3 center = aabbCenter(bounds);
-    ImGui::Text("AABB Min: (%.2f, %.2f, %.2f)", bounds.min.x, bounds.min.y, bounds.min.z);
-    ImGui::Text("AABB Max: (%.2f, %.2f, %.2f)", bounds.max.x, bounds.max.y, bounds.max.z);
-    ImGui::Text("Centro Atual: (%.2f, %.2f, %.2f)", center.x, center.y, center.z);
-
-    auto applyTransformOp = [&](const std::function<Transform()>& buildNext) {
-        try {
-            obj->setTransform(buildNext());
-            syncObjectInputsFromSelection();
-            revalidateFirstOctant();
-            m_statusMessage.clear();
-            m_statusIsError = false;
-            markSceneDirty(false);
-        } catch (const std::exception& e) {
-            m_statusMessage = std::string("Transform indisponivel: ") + e.what();
-            m_statusIsError = true;
-        }
-    };
-
-    ImGui::SeparatorText("Pivo de Transformacao (Rotacao / Escala / Shear)");
-    if (ImGui::InputFloat3("Pivo (x,y,z)", m_pivotPos, "%.3f")) {
-        m_autoSyncPivotToCenter = false;
-    }
-    ImGui::Checkbox("Seguir centro AABB automaticamente", &m_autoSyncPivotToCenter);
-
-    auto setPivotPoint = [&](const Point3& pt, bool autoSync) {
-        m_pivotPos[0]           = static_cast<float>(pt.x);
-        m_pivotPos[1]           = static_cast<float>(pt.y);
-        m_pivotPos[2]           = static_cast<float>(pt.z);
-        m_autoSyncPivotToCenter = autoSync;
-    };
-
-    if (ImGui::Button("Centro")) {
-        setPivotPoint(center, true);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Base minY")) {
-        setPivotPoint(Point3(center.x, bounds.min.y, center.z), false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Topo maxY")) {
-        setPivotPoint(Point3(center.x, bounds.max.y, center.z), false);
-    }
-
-    if (ImGui::Button("Esq minX")) {
-        setPivotPoint(Point3(bounds.min.x, center.y, center.z), false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Dir maxX")) {
-        setPivotPoint(Point3(bounds.max.x, center.y, center.z), false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Tras minZ")) {
-        setPivotPoint(Point3(center.x, center.y, bounds.min.z), false);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Frente maxZ")) {
-        setPivotPoint(Point3(center.x, center.y, bounds.max.z), false);
-    }
-
-    ImGui::BeginDisabled(!m_lastPick.hit);
-    if (ImGui::Button("Ponto do Pick")) {
-        setPivotPoint(m_lastPick.record.point, false);
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Origem (0,0,0)")) {
-        setPivotPoint(Point3(0.0, 0.0, 0.0), false);
-    }
-
-    const Point3 pivot(m_pivotPos[0], m_pivotPos[1], m_pivotPos[2]);
-
-    ImGui::SeparatorText("Transformacoes ao Vivo (Itens 1.4.1 - 1.4.5)");
-
-    ImGui::InputFloat3("Centro Alvo (x,y,z)", m_targetPos, "%.2f");
-    if (ImGui::Button("Mover para Coordenada")) {
-        applyTransformOp([&]() {
-            const double dx = static_cast<double>(m_targetPos[0]) - center.x;
-            const double dy = static_cast<double>(m_targetPos[1]) - center.y;
-            const double dz = static_cast<double>(m_targetPos[2]) - center.z;
-            return Transform::translate(dx, dy, dz) * obj->transform();
-        });
-    }
-
-    ImGui::InputFloat3("Delta (dx,dy,dz)", m_deltaTranslate, "%.2f");
-    if (ImGui::Button("Aplicar Translacao")) {
-        applyTransformOp([&]() {
-            return Transform::translate(m_deltaTranslate[0], m_deltaTranslate[1], m_deltaTranslate[2]) * obj->transform();
-        });
-    }
-
-    ImGui::InputFloat3("Rotacao X/Y/Z (deg)", m_rotDegrees, "%.1f");
-    if (ImGui::Button("Aplicar Rotacao X/Y/Z")) {
-        applyTransformOp([&]() {
-            const Transform rx = Transform::rotateX(degToRad(m_rotDegrees[0]));
-            const Transform ry = Transform::rotateY(degToRad(m_rotDegrees[1]));
-            const Transform rz = Transform::rotateZ(degToRad(m_rotDegrees[2]));
-            const Transform r  = rz * ry * rx;
-            return Transform::translate(pivot.x, pivot.y, pivot.z) *
-                   r *
-                   Transform::translate(-pivot.x, -pivot.y, -pivot.z) *
-                   obj->transform();
-        });
-    }
-
-    if (ImGui::TreeNodeEx("Eixo Arbitrario / Escala / Shear / Espelho", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::Button("Copiar Pivo -> Eixo P0")) {
-            m_arbOrigin[0] = m_pivotPos[0];
-            m_arbOrigin[1] = m_pivotPos[1];
-            m_arbOrigin[2] = m_pivotPos[2];
-        }
-        ImGui::InputFloat3("Eixo P0", m_arbOrigin, "%.2f");
-        ImGui::InputFloat3("Eixo Dir", m_arbDir, "%.2f");
-        ImGui::InputFloat("Angulo (deg)", &m_arbAngleDeg, 5.0f, 15.0f, "%.1f");
-        if (ImGui::Button("Rotacionar Eixo Arbitrario")) {
-            applyTransformOp([&]() {
-                return Transform::rotateArbitraryAxis(
-                    Point3(m_arbOrigin[0], m_arbOrigin[1], m_arbOrigin[2]),
-                    Vec3(m_arbDir[0], m_arbDir[1], m_arbDir[2]),
-                    degToRad(m_arbAngleDeg)
-                ) * obj->transform();
-            });
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("1 Ponto de Fuga", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::OnePointPerspective);
         }
 
-        ImGui::Separator();
-        ImGui::InputFloat3("Escala (sx,sy,sz)", m_scaleVec, "%.2f");
-        if (ImGui::Button("Aplicar Escala")) {
-            applyTransformOp([&]() {
-                return Transform::scaleAround(pivot, m_scaleVec[0], m_scaleVec[1], m_scaleVec[2]) * obj->transform();
-            });
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("2 Pontos de Fuga", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::TwoPointPerspective);
         }
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("3+ Pontos de Fuga", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::ThreePointPerspective);
+        }
+        ImGui::EndTable();
+    }
 
-        ImGui::Separator();
-        ImGui::InputFloat3("Shear XY/XZ/YX", &m_shearParams[0], "%.2f");
-        ImGui::InputFloat3("Shear YZ/ZX/ZY", &m_shearParams[3], "%.2f");
-        if (ImGui::Button("Aplicar Cisalhamento (+0.5)")) {
-            applyTransformOp([&]() {
-                return Transform::shear(
-                    m_shearParams[0], m_shearParams[1],
-                    m_shearParams[2], m_shearParams[3],
-                    m_shearParams[4], m_shearParams[5],
-                    pivot
-                ) * obj->transform();
-            });
+    if (ImGui::BeginTable("ParallelGrid", 3, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Ortografica", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::Orthographic);
         }
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("Cavalier", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::ObliqueCavalier);
+        }
+        ImGui::TableSetColumnIndex(2);
+        if (ImGui::Button("Cabinet", ImVec2(-FLT_MIN, 0.0f))) {
+            applyPreset(CameraPresetId::ObliqueCabinet);
+        }
+        ImGui::EndTable();
+    }
 
-        ImGui::Separator();
-        if (ImGui::Button("Copiar Pivo -> Plano P0")) {
-            m_mirrorPoint[0] = m_pivotPos[0];
-            m_mirrorPoint[1] = m_pivotPos[1];
-            m_mirrorPoint[2] = m_pivotPos[2];
-        }
-        ImGui::InputFloat3("Plano P0", m_mirrorPoint, "%.2f");
-        ImGui::InputFloat3("Plano Normal", m_mirrorNormal, "%.2f");
-        if (ImGui::Button("Aplicar Espelho Arbitrario (+0.5)")) {
-            applyTransformOp([&]() {
-                return Transform::mirror(
-                    Point3(m_mirrorPoint[0], m_mirrorPoint[1], m_mirrorPoint[2]),
-                    Vec3(m_mirrorNormal[0], m_mirrorNormal[1], m_mirrorNormal[2])
-                ) * obj->transform();
-            });
-        }
+    if (ImGui::TreeNode("Navegacao Interativa (Teclado / Mouse)")) {
+        ImGui::TextWrapped("W/S: frente/tras | A/D: esq/dir | Q/E: baixo/cima | Setas ou Botao Dir: girar | Z/X: roll");
+        ImGui::SetNextItemWidth(-105.0f);
+        ImGui::SliderFloat("Vel. Mov.", &m_navMoveSpeed, 0.5f, 15.0f, "%.1f");
+        ImGui::SetNextItemWidth(-105.0f);
+        ImGui::SliderFloat("Vel. Rot.", &m_navRotSpeedDeg, 10.0f, 120.0f, "%.0f deg/s");
         ImGui::TreePop();
     }
-
-    if (ImGui::Button("Resetar Transformacao")) {
-        const auto it = m_baseTransforms.find(obj->id());
-        if (it != m_baseTransforms.end()) {
-            obj->setTransform(it->second);
-            syncObjectInputsFromSelection();
-            revalidateFirstOctant();
-            markSceneDirty(false);
-        }
-    }
-
-    ImGui::SeparatorText("Cor e Material ao Vivo");
-    Object3D* matTarget = findEditableMaterialTarget(obj);
-    if (matTarget != nullptr && matTarget->material() != nullptr) {
-        bool matChanged = false;
-        matChanged |= ImGui::ColorEdit3("Ka (Ambiente)", m_matKa);
-        matChanged |= ImGui::ColorEdit3("Kd (Cor Difusa)", m_matKd);
-        matChanged |= ImGui::ColorEdit3("Ks (Especular)", m_matKs);
-        matChanged |= ImGui::SliderFloat("Shininess (m)", &m_matShininess, 1.0f, 200.0f, "%.1f");
-
-        const auto baseIt = m_baseMaterials.find(matTarget->id());
-        const bool hasOriginalTex = (baseIt != m_baseMaterials.end() && baseIt->second->diffuseTexture != nullptr);
-        if (hasOriginalTex) {
-            matChanged |= ImGui::Checkbox("Usar Textura Original", &m_matUseTexture);
-        }
-
-        if (matChanged) {
-            auto edited       = std::make_shared<Material>(*matTarget->material());
-            edited->ka        = Color(m_matKa[0], m_matKa[1], m_matKa[2]);
-            edited->kd        = Color(m_matKd[0], m_matKd[1], m_matKd[2]);
-            edited->ks        = Color(m_matKs[0], m_matKs[1], m_matKs[2]);
-            edited->shininess = static_cast<double>(m_matShininess);
-            if (hasOriginalTex) {
-                edited->diffuseTexture = m_matUseTexture ? baseIt->second->diffuseTexture : nullptr;
-            }
-            matTarget->setMaterial(edited);
-            markSceneDirty(true);
-        }
-    }
 }
 
-void GuiApp::drawLightsTab() {
-    ImGui::SeparatorText("Ambiente e Fundo");
+void GuiApp::drawLightsSection() {
     float amb[3] = {
         static_cast<float>(m_scene.ambientLight().r),
         static_cast<float>(m_scene.ambientLight().g),
         static_cast<float>(m_scene.ambientLight().b)
     };
-    if (ImGui::ColorEdit3("Luz Ambiente", amb)) {
+    ImGui::TextDisabled("Luz Ambiente");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::ColorEdit3("##LuzAmbiente", amb)) {
         m_scene.setAmbientLight(Color(amb[0], amb[1], amb[2]));
         markSceneDirty(true);
     }
@@ -1023,12 +853,13 @@ void GuiApp::drawLightsTab() {
         static_cast<float>(m_scene.backgroundColor().g),
         static_cast<float>(m_scene.backgroundColor().b)
     };
-    if (ImGui::ColorEdit3("Cor de Fundo", bg)) {
+    ImGui::TextDisabled("Cor de Fundo");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::ColorEdit3("##CorFundo", bg)) {
         m_scene.setBackgroundColor(Color(bg[0], bg[1], bg[2]));
         markSceneDirty(true);
     }
 
-    ImGui::SeparatorText("Fontes Luminosas");
     const auto& lights = m_scene.lights();
     for (std::size_t i = 0; i < lights.size(); ++i) {
         Light* light = lights[i].get();
@@ -1037,8 +868,8 @@ void GuiApp::drawLightsTab() {
         }
 
         ImGui::PushID(static_cast<int>(i));
-        const std::string header = light->name() + " [" + light->typeName() + "]";
-        if (ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+        const std::string header = light->name() + " (" + light->typeName() + ")";
+        if (ImGui::TreeNodeEx(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             bool enabled = light->enabled();
             if (ImGui::Checkbox("Ativa", &enabled)) {
                 light->setEnabled(enabled);
@@ -1051,6 +882,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(pt->intensity().g),
                     static_cast<float>(pt->intensity().b)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::ColorEdit3("Intensidade", col)) {
                     pt->setIntensity(Color(col[0], col[1], col[2]));
                     markSceneDirty(true);
@@ -1060,6 +892,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(pt->position().y),
                     static_cast<float>(pt->position().z)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::DragFloat3("Posicao", pos, 0.1f)) {
                     pt->setPosition(Point3(pos[0], pos[1], pos[2]));
                     markSceneDirty(true);
@@ -1070,6 +903,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(sp->intensity().g),
                     static_cast<float>(sp->intensity().b)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::ColorEdit3("Intensidade", col)) {
                     sp->setIntensity(Color(col[0], col[1], col[2]));
                     markSceneDirty(true);
@@ -1079,6 +913,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(sp->position().y),
                     static_cast<float>(sp->position().z)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::DragFloat3("Posicao", pos, 0.1f)) {
                     sp->setPosition(Point3(pos[0], pos[1], pos[2]));
                     markSceneDirty(true);
@@ -1088,6 +923,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(sp->direction().y),
                     static_cast<float>(sp->direction().z)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::DragFloat3("Direcao", dir, 0.05f)) {
                     sp->setDirection(Vec3(dir[0], dir[1], dir[2]));
                     const Point3 syncTgt = sp->position() + sp->direction() * 5.0;
@@ -1110,26 +946,36 @@ void GuiApp::drawLightsTab() {
                 );
                 (void)inserted;
                 auto& target = tgtIt->second;
-                ImGui::InputFloat3("Alvo (x,y,z)", target.data(), "%.2f");
-                if (ImGui::Button("Apontar para Alvo")) {
-                    sp->setTarget(Point3(target[0], target[1], target[2]));
-                    markSceneDirty(false);
+                ImGui::SetNextItemWidth(-90.0f);
+                ImGui::InputFloat3("Alvo", target.data(), "%.2f");
+
+                if (ImGui::BeginTable("SpotTargetBtns", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    if (ImGui::Button("Apontar Alvo", ImVec2(-FLT_MIN, 0.0f))) {
+                        sp->setTarget(Point3(target[0], target[1], target[2]));
+                        markSceneDirty(false);
+                    }
+                    ImGui::TableSetColumnIndex(1);
+                    ImGui::BeginDisabled(!m_lastPick.hit);
+                    if (ImGui::Button("Apontar Pick", ImVec2(-FLT_MIN, 0.0f))) {
+                        const Point3 p = m_lastPick.record.point;
+                        target[0]      = static_cast<float>(p.x);
+                        target[1]      = static_cast<float>(p.y);
+                        target[2]      = static_cast<float>(p.z);
+                        sp->setTarget(p);
+                        markSceneDirty(false);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::EndTable();
                 }
-                ImGui::SameLine();
-                ImGui::BeginDisabled(!m_lastPick.hit);
-                if (ImGui::Button("Apontar para Pick")) {
-                    const Point3 p = m_lastPick.record.point;
-                    target[0]      = static_cast<float>(p.x);
-                    target[1]      = static_cast<float>(p.y);
-                    target[2]      = static_cast<float>(p.z);
-                    sp->setTarget(p);
-                    markSceneDirty(false);
-                }
-                ImGui::EndDisabled();
+
                 float outerDeg = static_cast<float>(radToDeg(sp->outerCutoffRadians()));
                 float innerDeg = static_cast<float>(radToDeg(sp->innerCutoffRadians()));
                 bool angleChanged = false;
+                ImGui::SetNextItemWidth(-90.0f);
                 angleChanged |= ImGui::SliderFloat("Inner (deg)", &innerDeg, 1.0f, 80.0f, "%.1f");
+                ImGui::SetNextItemWidth(-90.0f);
                 angleChanged |= ImGui::SliderFloat("Outer (deg)", &outerDeg, 1.0f, 89.0f, "%.1f");
                 if (angleChanged) {
                     if (outerDeg < innerDeg) {
@@ -1144,6 +990,7 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(dl->intensity().g),
                     static_cast<float>(dl->intensity().b)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::ColorEdit3("Intensidade", col)) {
                     dl->setIntensity(Color(col[0], col[1], col[2]));
                     markSceneDirty(true);
@@ -1153,35 +1000,40 @@ void GuiApp::drawLightsTab() {
                     static_cast<float>(dl->direction().y),
                     static_cast<float>(dl->direction().z)
                 };
+                ImGui::SetNextItemWidth(-90.0f);
                 if (ImGui::DragFloat3("Direcao", dir, 0.05f)) {
                     dl->setDirection(Vec3(dir[0], dir[1], dir[2]));
                     markSceneDirty(true);
                 }
             }
+            ImGui::TreePop();
         }
         ImGui::PopID();
     }
 }
 
-void GuiApp::drawViewportPanel() {
-    ImGui::BeginChild("ViewportPanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Border);
+void GuiApp::drawCenterViewportPanel(float width) {
+    ImGui::BeginChild("CenterViewportPanel", ImVec2(width, 0.0f), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
 
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    if (m_texWidth > 0 && m_texHeight > 0 && avail.x > 1.0f && avail.y > 1.0f) {
+    const float footerHeight = m_statusMessage.empty() ? 32.0f : 54.0f;
+    const ImVec2 fullAvail   = ImGui::GetContentRegionAvail();
+    const ImVec2 imageAvail(fullAvail.x, std::max(60.0f, fullAvail.y - footerHeight));
+
+    if (m_texWidth > 0 && m_texHeight > 0 && imageAvail.x > 1.0f && imageAvail.y > 1.0f) {
         const float imgAspect   = static_cast<float>(m_texWidth) / static_cast<float>(m_texHeight);
-        const float availAspect = avail.x / avail.y;
+        const float availAspect = imageAvail.x / imageAvail.y;
 
-        ImVec2 drawSize = avail;
+        ImVec2 drawSize = imageAvail;
         if (availAspect > imgAspect) {
-            drawSize.x = avail.y * imgAspect;
+            drawSize.x = imageAvail.y * imgAspect;
         } else {
-            drawSize.y = avail.x / imgAspect;
+            drawSize.y = imageAvail.x / imgAspect;
         }
 
         const ImVec2 cursorStart = ImGui::GetCursorPos();
         ImGui::SetCursorPos(ImVec2(
-            cursorStart.x + 0.5f * (avail.x - drawSize.x),
-            cursorStart.y + 0.5f * (avail.y - drawSize.y)
+            cursorStart.x + 0.5f * (imageAvail.x - drawSize.x),
+            cursorStart.y + 0.5f * (imageAvail.y - drawSize.y)
         ));
 
         ImGui::Image(toImTextureId(m_glTexture), drawSize);
@@ -1234,167 +1086,344 @@ void GuiApp::drawViewportPanel() {
             }
         }
 
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const int   refW = std::max(1, m_targetWidth);
-        const int   refH = std::max(1, m_targetHeight);
-        dl->PushClipRect(imgMin, imgMax, true);
-
-        if (m_showOriginGizmo) {
-            const Point3 originPt(0.0, 0.0, 0.0);
-            const struct AxisInfo {
-                Point3      endPt;
-                ImU32       col;
-                const char* label;
-            } axes[3] = {
-                {Point3(1.6, 0.0, 0.0), IM_COL32(255, 80, 80, 235),  "+X"},
-                {Point3(0.0, 1.6, 0.0), IM_COL32(80, 240, 110, 235), "+Y"},
-                {Point3(0.0, 0.0, 1.6), IM_COL32(90, 165, 255, 235), "+Z"}
-            };
-
-            for (const auto& ax : axes) {
-                ImVec2 s0, s1;
-                if (projectSegment3D(m_camera, originPt, ax.endPt, refW, refH, imgMin, imgW, imgH, s0, s1)) {
-                    drawArrow2D(dl, s0, s1, ax.col, 2.5f, 9.0f);
-                    drawLabelWithBg(dl, ImVec2(s1.x + 4.0f, s1.y - 7.0f), ax.label, ax.col);
-                }
-            }
-
-            ImVec2 originScreen;
-            if (projectToScreen(m_camera, originPt, refW, refH, imgMin, imgW, imgH, originScreen)) {
-                dl->AddCircleFilled(originScreen, 4.5f, IM_COL32(255, 255, 255, 240));
-                dl->AddCircle(originScreen, 6.5f, IM_COL32(20, 20, 25, 240), 12, 1.5f);
-                drawLabelWithBg(dl, ImVec2(originScreen.x + 8.0f, originScreen.y + 4.0f), "O(0,0,0)", IM_COL32(255, 255, 255, 245));
-            }
-
-            // Mini-bussola de orientacao fixa no canto inferior esquerdo do viewport
-            const ImVec2 compassCenter(imgMin.x + 48.0f, imgMax.y - 48.0f);
-            constexpr float compassLen = 28.0f;
-            dl->AddCircleFilled(compassCenter, compassLen + 8.0f, IM_COL32(15, 18, 25, 165), 24);
-            dl->AddCircle(compassCenter, compassLen + 8.0f, IM_COL32(120, 130, 150, 140), 24, 1.0f);
-            const struct CompassAxis {
-                Vec3        dir;
-                ImU32       col;
-                const char* label;
-            } cAxes[3] = {
-                {Vec3(1.0, 0.0, 0.0), IM_COL32(255, 80, 80, 235),  "X"},
-                {Vec3(0.0, 1.0, 0.0), IM_COL32(80, 240, 110, 235), "Y"},
-                {Vec3(0.0, 0.0, 1.0), IM_COL32(90, 165, 255, 235), "Z"}
-            };
-            for (const auto& ca : cAxes) {
-                const float sx = static_cast<float>(dot(ca.dir, m_camera.right())) * compassLen;
-                const float sy = static_cast<float>(-dot(ca.dir, m_camera.up())) * compassLen;
-                const ImVec2 tip(compassCenter.x + sx, compassCenter.y + sy);
-                drawArrow2D(dl, compassCenter, tip, ca.col, 2.0f, 6.0f);
-                dl->AddText(ImVec2(tip.x + 3.0f, tip.y - 6.0f), ca.col, ca.label);
-            }
-        }
-
-        if (m_showLightGizmos) {
-            AABB sceneBounds = AABB::empty();
-            for (const auto& sceneObj : m_scene.objects()) {
-                if (sceneObj) {
-                    sceneBounds.expand(sceneObj->worldBounds());
-                }
-            }
-            const Point3 sceneCenter = sceneBounds.isValid() ? aabbCenter(sceneBounds) : Point3(6.0, 2.5, 5.5);
-
-            for (const auto& light : m_scene.lights()) {
-                if (!light || !light->enabled()) {
-                    continue;
-                }
-                if (const auto* pt = dynamic_cast<const PointLight*>(light.get())) {
-                    ImVec2 sPos;
-                    if (projectToScreen(m_camera, pt->position(), refW, refH, imgMin, imgW, imgH, sPos)) {
-                        dl->AddCircleFilled(sPos, 5.0f, IM_COL32(255, 235, 90, 240));
-                        dl->AddCircle(sPos, 8.0f, IM_COL32(255, 210, 40, 220), 16, 1.5f);
-                        drawLabelWithBg(dl, ImVec2(sPos.x + 9.0f, sPos.y - 7.0f), "Pt", IM_COL32(255, 235, 110, 245));
-                    }
-                } else if (const auto* sp = dynamic_cast<const SpotLight*>(light.get())) {
-                    const Point3 pos = sp->position();
-                    const Vec3   dir = sp->direction().normalized();
-                    const Point3 tip = pos + dir * 2.5;
-                    constexpr ImU32 spotCol     = IM_COL32(255, 175, 45, 240);
-                    constexpr ImU32 spotConeCol = IM_COL32(255, 195, 85, 130);
-
-                    ImVec2 s0, s1;
-                    if (projectSegment3D(m_camera, pos, tip, refW, refH, imgMin, imgW, imgH, s0, s1)) {
-                        drawArrow2D(dl, s0, s1, spotCol, 2.5f, 9.0f);
-                    }
-
-                    // 4 arestas do cone de abertura externa da SpotLight
-                    const Vec3 upRef = (std::abs(dot(dir, Vec3(0.0, 1.0, 0.0))) < 0.95)
-                        ? Vec3(0.0, 1.0, 0.0)
-                        : Vec3(1.0, 0.0, 0.0);
-                    const Vec3 uAxis = cross(dir, upRef).normalized();
-                    const Vec3 vAxis = cross(dir, uAxis).normalized();
-                    const double coneLen = 2.2;
-                    const double coneRad = coneLen * std::tan(sp->outerCutoffRadians());
-                    const Vec3 offsets[4] = {
-                        uAxis * coneRad,
-                        -uAxis * coneRad,
-                        vAxis * coneRad,
-                        -vAxis * coneRad
-                    };
-                    for (const Vec3& off : offsets) {
-                        const Point3 rimPt = pos + dir * coneLen + off;
-                        ImVec2 c0, c1;
-                        if (projectSegment3D(m_camera, pos, rimPt, refW, refH, imgMin, imgW, imgH, c0, c1)) {
-                            dl->AddLine(c0, c1, spotConeCol, 1.2f);
-                        }
-                    }
-
-                    ImVec2 sPos;
-                    if (projectToScreen(m_camera, pos, refW, refH, imgMin, imgW, imgH, sPos)) {
-                        dl->AddCircleFilled(sPos, 5.0f, spotCol);
-                        drawLabelWithBg(dl, ImVec2(sPos.x + 8.0f, sPos.y - 7.0f), "Spot", spotCol);
-                    }
-                } else if (const auto* dLight = dynamic_cast<const DirectionalLight*>(light.get())) {
-                    const Point3 anchor(sceneCenter.x, sceneCenter.y + 2.8, sceneCenter.z);
-                    const Vec3   dir = dLight->direction().normalized();
-                    const Point3 tip = anchor + dir * 2.0;
-                    constexpr ImU32 dirCol = IM_COL32(110, 215, 255, 240);
-
-                    ImVec2 s0, s1;
-                    if (projectSegment3D(m_camera, anchor, tip, refW, refH, imgMin, imgW, imgH, s0, s1)) {
-                        drawArrow2D(dl, s0, s1, dirCol, 2.5f, 9.0f);
-                        drawLabelWithBg(dl, ImVec2(s0.x + 6.0f, s0.y - 16.0f), "Dir", dirCol);
-                    }
-                }
-            }
-        }
-
-        if (m_showPivotGizmo && findSelectedRootObject() != nullptr) {
-            const Point3 pivotPt(m_pivotPos[0], m_pivotPos[1], m_pivotPos[2]);
-            ImVec2 sPivot;
-            if (projectToScreen(m_camera, pivotPt, refW, refH, imgMin, imgW, imgH, sPivot)) {
-                constexpr ImU32 pivotCol = IM_COL32(255, 85, 225, 240);
-                constexpr float r        = 7.0f;
-                const ImVec2 diamond[4] = {
-                    ImVec2(sPivot.x, sPivot.y - r),
-                    ImVec2(sPivot.x + r, sPivot.y),
-                    ImVec2(sPivot.x, sPivot.y + r),
-                    ImVec2(sPivot.x - r, sPivot.y)
-                };
-                dl->AddQuad(diamond[0], diamond[1], diamond[2], diamond[3], pivotCol, 2.0f);
-                dl->AddLine(ImVec2(sPivot.x - 4.0f, sPivot.y), ImVec2(sPivot.x + 4.0f, sPivot.y), pivotCol, 1.5f);
-                dl->AddLine(ImVec2(sPivot.x, sPivot.y - 4.0f), ImVec2(sPivot.x, sPivot.y + 4.0f), pivotCol, 1.5f);
-                drawLabelWithBg(dl, ImVec2(sPivot.x + 9.0f, sPivot.y - 7.0f), "Pivo", pivotCol);
-            }
-        }
-
         if (m_lastPick.hit && m_lastPickRefW > 0 && m_lastPickRefH > 0) {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(imgMin, imgMax, true);
             const float cx = imgMin.x + ((static_cast<float>(m_lastPickPx) + 0.5f) / static_cast<float>(m_lastPickRefW)) * imgW;
             const float cy = imgMin.y + ((static_cast<float>(m_lastPickPy) + 0.5f) / static_cast<float>(m_lastPickRefH)) * imgH;
-            const ImU32 markerCol = IM_COL32(255, 230, 50, 230);
+            const ImU32 markerCol = IM_COL32(255, 225, 65, 235);
             dl->AddCircle(ImVec2(cx, cy), 8.0f, markerCol, 16, 2.0f);
             dl->AddLine(ImVec2(cx - 12.0f, cy), ImVec2(cx + 12.0f, cy), markerCol, 1.5f);
             dl->AddLine(ImVec2(cx, cy - 12.0f), ImVec2(cx, cy + 12.0f), markerCol, 1.5f);
+            dl->PopClipRect();
         }
 
-        dl->PopClipRect();
+        ImGui::SetCursorPos(ImVec2(cursorStart.x, cursorStart.y + imageAvail.y + 4.0f));
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled("Resolucao: %dx%d px  |  Projecao: %s  |  Clique Esq: Pick  |  Botao Dir + WASD/QE: Camera",
+                        m_targetWidth,
+                        m_targetHeight,
+                        projectionLabel(m_camera.projection()));
+
+    if (!m_statusMessage.empty()) {
+        const ImVec4 col = m_statusIsError ? ImVec4(1.0f, 0.42f, 0.35f, 1.0f) : ImVec4(0.32f, 0.86f, 0.78f, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        ImGui::TextWrapped("%s", m_statusMessage.c_str());
+        ImGui::PopStyleColor();
     }
 
     ImGui::EndChild();
+}
+
+void GuiApp::drawRightPickAndObjectPanel(float width) {
+    ImGui::BeginChild("RightPanel", ImVec2(width, 0.0f), ImGuiChildFlags_Border);
+
+    if (ImGui::CollapsingHeader("Funcao de Pick", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawPickSection();
+    }
+    if (ImGui::CollapsingHeader("Objeto, Material & Textura", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawObjectMaterialSection();
+    }
+    if (ImGui::CollapsingHeader("Transformacoes Geometricas", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawTransformsSection();
+    }
+
+    ImGui::EndChild();
+}
+
+void GuiApp::drawPickSection() {
+    if (m_lastPick.hit) {
+        const HitRecord& rec = m_lastPick.record;
+        ImGui::BeginChild("PickCard", ImVec2(0.0f, 122.0f), ImGuiChildFlags_Border);
+        ImGui::Text("Pixel: (%d, %d) em %dx%d", m_lastPickPx, m_lastPickPy, m_lastPickRefW, m_lastPickRefH);
+        ImGui::Text("Objeto: %s", rec.rootObject ? rec.rootObject->name().c_str() : "<null>");
+        ImGui::Text("Primitiva: %s (%s)",
+                    rec.object ? rec.object->name().c_str() : "<null>",
+                    rec.object ? rec.object->typeName() : "<null>");
+        ImGui::Text("Material: %s", rec.material ? rec.material->name.c_str() : "<null>");
+        ImGui::Text("Ponto (x,y,z): (%.3f, %.3f, %.3f)", rec.point.x, rec.point.y, rec.point.z);
+        ImGui::Text("Normal: (%.3f, %.3f, %.3f) | UV: (%.2f, %.2f)",
+                    rec.normal.x, rec.normal.y, rec.normal.z, rec.u, rec.v);
+        ImGui::EndChild();
+    } else {
+        ImGui::TextDisabled("Clique em um objeto na imagem para inspecionar.");
+    }
+}
+
+void GuiApp::drawObjectMaterialSection() {
+    const auto& objs = m_scene.objects();
+    if (objs.empty()) {
+        ImGui::TextDisabled("Cena sem objetos.");
+        return;
+    }
+
+    const std::string previewLabel = (m_selectedObjectIndex >= 0 && m_selectedObjectIndex < static_cast<int>(objs.size()))
+        ? objs[static_cast<std::size_t>(m_selectedObjectIndex)]->name()
+        : "<Selecione>";
+
+    ImGui::TextDisabled("Objeto Ativo");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##ObjetoAtivo", previewLabel.c_str())) {
+        for (int i = 0; i < static_cast<int>(objs.size()); ++i) {
+            const bool isSelected = (i == m_selectedObjectIndex);
+            if (ImGui::Selectable(objs[static_cast<std::size_t>(i)]->name().c_str(), isSelected)) {
+                m_selectedObjectIndex = i;
+                syncObjectInputsFromSelection();
+            }
+            if (isSelected) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    Object3D* obj = findSelectedRootObject();
+    if (obj == nullptr) {
+        return;
+    }
+
+    const AABB bounds = obj->worldBounds();
+    ImGui::TextDisabled("Limites (1o Octante): (%.2f, %.2f, %.2f) .. (%.2f, %.2f, %.2f)",
+                        bounds.min.x, bounds.min.y, bounds.min.z,
+                        bounds.max.x, bounds.max.y, bounds.max.z);
+
+    Object3D* matTarget = findEditableMaterialTarget(obj);
+    if (matTarget != nullptr && matTarget->material() != nullptr) {
+        sectionHeader("Propriedades do Material");
+        bool matChanged = false;
+        ImGui::SetNextItemWidth(-105.0f);
+        matChanged |= ImGui::ColorEdit3("Ka (Ambiente)", m_matKa);
+        ImGui::SetNextItemWidth(-105.0f);
+        matChanged |= ImGui::ColorEdit3("Kd (Difusa)", m_matKd);
+        ImGui::SetNextItemWidth(-105.0f);
+        matChanged |= ImGui::ColorEdit3("Ks (Especular)", m_matKs);
+        ImGui::SetNextItemWidth(-105.0f);
+        matChanged |= ImGui::SliderFloat("Shininess (m)", &m_matShininess, 1.0f, 200.0f, "%.1f");
+
+        const auto baseIt         = m_baseMaterials.find(matTarget->id());
+        const bool hasOriginalTex = (baseIt != m_baseMaterials.end() && baseIt->second->diffuseTexture != nullptr);
+        if (hasOriginalTex) {
+            matChanged |= ImGui::Checkbox("Aplicar Textura", &m_matUseTexture);
+        }
+
+        if (matChanged) {
+            auto edited       = std::make_shared<Material>(*matTarget->material());
+            edited->ka        = Color(m_matKa[0], m_matKa[1], m_matKa[2]);
+            edited->kd        = Color(m_matKd[0], m_matKd[1], m_matKd[2]);
+            edited->ks        = Color(m_matKs[0], m_matKs[1], m_matKs[2]);
+            edited->shininess = static_cast<double>(m_matShininess);
+            if (hasOriginalTex) {
+                edited->diffuseTexture = m_matUseTexture ? baseIt->second->diffuseTexture : nullptr;
+            }
+            matTarget->setMaterial(edited);
+            markSceneDirty(true);
+        }
+    }
+}
+
+void GuiApp::drawTransformsSection() {
+    Object3D* obj = findSelectedRootObject();
+    if (obj == nullptr) {
+        return;
+    }
+
+    const AABB bounds   = obj->worldBounds();
+    const Point3 center = aabbCenter(bounds);
+
+    auto applyTransformOp = [&](const std::function<Transform()>& buildNext) {
+        try {
+            obj->setTransform(buildNext());
+            syncObjectInputsFromSelection();
+            revalidateFirstOctant();
+            m_statusMessage.clear();
+            m_statusIsError = false;
+            markSceneDirty(false);
+        } catch (const std::exception& e) {
+            m_statusMessage = std::string("Transform indisponivel: ") + e.what();
+            m_statusIsError = true;
+        }
+    };
+
+    ImGui::TextDisabled("Pivo de Referencia (x, y, z)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputFloat3("##Pivo", m_pivotPos, "%.3f")) {
+        m_autoSyncPivotToCenter = false;
+    }
+    ImGui::Checkbox("Centralizar pivo no objeto", &m_autoSyncPivotToCenter);
+
+    auto setPivotPoint = [&](const Point3& pt, bool autoSync) {
+        m_pivotPos[0]           = static_cast<float>(pt.x);
+        m_pivotPos[1]           = static_cast<float>(pt.y);
+        m_pivotPos[2]           = static_cast<float>(pt.z);
+        m_autoSyncPivotToCenter = autoSync;
+    };
+
+    if (ImGui::BeginTable("PivotPresets", 3, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Centro", ImVec2(-FLT_MIN, 0.0f))) {
+            setPivotPoint(center, true);
+        }
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("Base (minY)", ImVec2(-FLT_MIN, 0.0f))) {
+            setPivotPoint(Point3(center.x, bounds.min.y, center.z), false);
+        }
+        ImGui::TableSetColumnIndex(2);
+        ImGui::BeginDisabled(!m_lastPick.hit);
+        if (ImGui::Button("Ponto Pick", ImVec2(-FLT_MIN, 0.0f))) {
+            setPivotPoint(m_lastPick.record.point, false);
+        }
+        ImGui::EndDisabled();
+        ImGui::EndTable();
+    }
+
+    const Point3 pivot(m_pivotPos[0], m_pivotPos[1], m_pivotPos[2]);
+
+    sectionHeader("Translacao");
+    ImGui::TextDisabled("Deslocamento (dx, dy, dz)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Delta", m_deltaTranslate, "%.2f");
+    if (primaryButton("Aplicar Translacao")) {
+        applyTransformOp([&]() {
+            return Transform::translate(m_deltaTranslate[0], m_deltaTranslate[1], m_deltaTranslate[2]) * obj->transform();
+        });
+    }
+
+    ImGui::TextDisabled("Mover Centro para Coordenada (x, y, z)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##CentroAlvo", m_targetPos, "%.2f");
+    if (ImGui::Button("Mover para Coordenada", ImVec2(-FLT_MIN, 0.0f))) {
+        applyTransformOp([&]() {
+            const double dx = static_cast<double>(m_targetPos[0]) - center.x;
+            const double dy = static_cast<double>(m_targetPos[1]) - center.y;
+            const double dz = static_cast<double>(m_targetPos[2]) - center.z;
+            return Transform::translate(dx, dy, dz) * obj->transform();
+        });
+    }
+
+    sectionHeader("Rotacao (Eixos X, Y, Z)");
+    ImGui::TextDisabled("Angulos em graus (rx, ry, rz)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##RotXYZ", m_rotDegrees, "%.1f");
+    if (primaryButton("Aplicar Rotacao X / Y / Z")) {
+        applyTransformOp([&]() {
+            const Transform rx = Transform::rotateX(degToRad(m_rotDegrees[0]));
+            const Transform ry = Transform::rotateY(degToRad(m_rotDegrees[1]));
+            const Transform rz = Transform::rotateZ(degToRad(m_rotDegrees[2]));
+            const Transform r  = rz * ry * rx;
+            return Transform::translate(pivot.x, pivot.y, pivot.z) *
+                   r *
+                   Transform::translate(-pivot.x, -pivot.y, -pivot.z) *
+                   obj->transform();
+        });
+    }
+
+    sectionHeader("Rotacao em Eixo Arbitrario (Quaternios)");
+    ImGui::TextDisabled("Ponto P0 do Eixo");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##EixoP0", m_arbOrigin, "%.2f");
+    ImGui::TextDisabled("Direcao do Eixo");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##EixoDir", m_arbDir, "%.2f");
+    ImGui::SetNextItemWidth(-105.0f);
+    ImGui::InputFloat("Angulo (deg)", &m_arbAngleDeg, 5.0f, 15.0f, "%.1f");
+
+    if (ImGui::BeginTable("ArbRotGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Usar Pivo##Arb", ImVec2(-FLT_MIN, 0.0f))) {
+            m_arbOrigin[0] = m_pivotPos[0];
+            m_arbOrigin[1] = m_pivotPos[1];
+            m_arbOrigin[2] = m_pivotPos[2];
+        }
+        ImGui::TableSetColumnIndex(1);
+        if (primaryButton("Rotacionar Eixo")) {
+            applyTransformOp([&]() {
+                return Transform::rotateArbitraryAxis(
+                    Point3(m_arbOrigin[0], m_arbOrigin[1], m_arbOrigin[2]),
+                    Vec3(m_arbDir[0], m_arbDir[1], m_arbDir[2]),
+                    degToRad(m_arbAngleDeg)
+                ) * obj->transform();
+            });
+        }
+        ImGui::EndTable();
+    }
+
+    sectionHeader("Escala");
+    ImGui::TextDisabled("Fatores (sx, sy, sz)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Escala", m_scaleVec, "%.2f");
+    if (primaryButton("Aplicar Escala")) {
+        applyTransformOp([&]() {
+            return Transform::scaleAround(pivot, m_scaleVec[0], m_scaleVec[1], m_scaleVec[2]) * obj->transform();
+        });
+    }
+
+    sectionHeader("Cisalhamento");
+    ImGui::TextDisabled("XY / XZ / YX");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Shear1", &m_shearParams[0], "%.2f");
+    ImGui::TextDisabled("YZ / ZX / ZY");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##Shear2", &m_shearParams[3], "%.2f");
+    if (ImGui::Button("Aplicar Cisalhamento", ImVec2(-FLT_MIN, 0.0f))) {
+        applyTransformOp([&]() {
+            return Transform::shear(
+                m_shearParams[0], m_shearParams[1],
+                m_shearParams[2], m_shearParams[3],
+                m_shearParams[4], m_shearParams[5],
+                pivot
+            ) * obj->transform();
+        });
+    }
+
+    sectionHeader("Espelho em Plano Arbitrario");
+    ImGui::TextDisabled("Ponto do Plano");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##PlanoP0", m_mirrorPoint, "%.2f");
+    ImGui::TextDisabled("Normal do Plano");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputFloat3("##PlanoN", m_mirrorNormal, "%.2f");
+
+    if (ImGui::BeginTable("MirrorGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Button("Usar Pivo##Mirror", ImVec2(-FLT_MIN, 0.0f))) {
+            m_mirrorPoint[0] = m_pivotPos[0];
+            m_mirrorPoint[1] = m_pivotPos[1];
+            m_mirrorPoint[2] = m_pivotPos[2];
+        }
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::Button("Aplicar Espelho", ImVec2(-FLT_MIN, 0.0f))) {
+            applyTransformOp([&]() {
+                return Transform::mirror(
+                    Point3(m_mirrorPoint[0], m_mirrorPoint[1], m_mirrorPoint[2]),
+                    Vec3(m_mirrorNormal[0], m_mirrorNormal[1], m_mirrorNormal[2])
+                ) * obj->transform();
+            });
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ImGui::Button("Restaurar Transformacao Original", ImVec2(-FLT_MIN, 0.0f))) {
+        const auto it = m_baseTransforms.find(obj->id());
+        if (it != m_baseTransforms.end()) {
+            obj->setTransform(it->second);
+            syncObjectInputsFromSelection();
+            revalidateFirstOctant();
+            markSceneDirty(false);
+        }
+    }
+
+    if (!m_firstOctantValid && !m_octantReport.empty()) {
+        sectionHeader("Aviso: 1o Octante");
+        ImGui::TextWrapped("%s", m_octantReport.c_str());
+    }
 }
 
 } // namespace cg

@@ -31,7 +31,6 @@ void printUsage(const char* exeName) {
         << "                                  1pf, 2pf, 3pf, ortho, cavalier, cabinet\n"
         << "  --width <W>                     Largura da imagem (padrao: 800)\n"
         << "  --height <H>                    Altura da imagem (padrao: 600)\n"
-        << "  --spp <1|2>                     Amostras SSAA por eixo (padrao: 1)\n"
         << "  --no-shadows                    Desativa shadow rays\n"
         << "  --out <caminho.ppm>             Caminho do arquivo PPM de saida (padrao: output/render_default.ppm)\n"
         << "  --pick <px> <py>                Executa Pick no pixel (px, py) apos carregar cena/camera\n"
@@ -104,7 +103,6 @@ bool renderAndSave(const cg::Renderer& renderer,
     }
 
     std::cout << "[Render] " << outPath << " (" << cfg.width << "x" << cfg.height
-              << ", spp=" << cfg.samplesPerAxis << "x" << cfg.samplesPerAxis
               << ", shadows=" << (cfg.enableShadows ? "on" : "off")
               << ") concluido em " << ms << " ms.\n";
     return true;
@@ -208,7 +206,6 @@ int main(int argc, char** argv) {
     cg::RenderConfig   cfg;
     cfg.width                          = 800;
     cfg.height                         = 600;
-    cfg.samplesPerAxis                 = 1;
     cfg.enableShadows                  = true;
     std::string        outputPath      = "output/render_default.ppm";
     bool               hasPick         = false;
@@ -243,8 +240,6 @@ int main(int argc, char** argv) {
             cfg.width = std::atoi(argv[++i]);
         } else if (arg == "--height" && i + 1 < argc) {
             cfg.height = std::atoi(argv[++i]);
-        } else if (arg == "--spp" && i + 1 < argc) {
-            cfg.samplesPerAxis = std::atoi(argv[++i]);
         } else if (arg == "--no-shadows") {
             cfg.enableShadows = false;
         } else if (arg == "--out" && i + 1 < argc) {

@@ -221,33 +221,31 @@ void testTexturesAndRenderer500x500() {
     CHECK(bottomLeft.g > 0.95 && bottomLeft.r < 0.05);
     CHECK(topLeft.r > 0.95 && topLeft.g < 0.05);
 
-    // 3. Renderer OpenMP >= 500x500 (Requisito 6) + SSAA
+    // 3. Renderer OpenMP >= 500x500 (Requisito 6)
     cg::Camera cam;
     const cg::Scene calibScene = cg::TestScenes::buildPrimitivesAndTexture(&cam);
     cg::Renderer renderer;
 
     cg::RenderConfig cfg;
-    cfg.width          = 500;
-    cfg.height         = 500;
-    cfg.samplesPerAxis = 1;
-    cfg.enableShadows  = true;
+    cfg.width         = 500;
+    cfg.height        = 500;
+    cfg.enableShadows = true;
 
     const cg::ImageBuffer rendered = renderer.render(calibScene, cam, cfg);
     CHECK(rendered.width() == 500 && rendered.height() == 500);
     CHECK(cg::ImageWriter::savePPM("output/m2_misael_primitives_texture.ppm", rendered, true));
 
-    // Render adicional 800x600 com SSAA 2x2 da caixa de calibração com SpotLight + DirectionalLight + PointLight
+    // Render adicional 800x600 da caixa de calibração com SpotLight + DirectionalLight + PointLight
     cg::Camera boxCam;
     const cg::Scene boxScene = cg::TestScenes::buildCalibrationBox(&boxCam);
     cg::RenderConfig hqCfg;
-    hqCfg.width          = 800;
-    hqCfg.height         = 600;
-    hqCfg.samplesPerAxis = 2; // SSAA 2x2 (4 sub-raios por pixel)
-    hqCfg.enableShadows  = true;
+    hqCfg.width         = 800;
+    hqCfg.height        = 600;
+    hqCfg.enableShadows = true;
 
     const cg::ImageBuffer boxRendered = renderer.render(boxScene, boxCam, hqCfg);
     CHECK(boxRendered.width() == 800 && boxRendered.height() == 600);
-    CHECK(cg::ImageWriter::savePPM("output/m3_misael_spot_directional_ssaa.ppm", boxRendered, true));
+    CHECK(cg::ImageWriter::savePPM("output/m3_spot_directional.ppm", boxRendered, true));
 }
 
 } // namespace
