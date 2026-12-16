@@ -48,10 +48,21 @@ bool Object3D::intersect(const Ray& worldRay, double tMin, double tMax, HitRecor
     rec.point = m_transform.transformPoint(localRec.point);
 
     const Vec3 worldNormal = m_transform.transformNormal(localRec.normal).normalized();
-    rec.frontFace = dot(worldRay.direction, worldNormal) < 0.0;
-    rec.normal    = rec.frontFace ? worldNormal : -worldNormal;
+    rec.setFaceNormal(worldRay, worldNormal);
+
+    if (rec.object == nullptr) {
+        rec.object = this;
+    }
+    if (rec.rootObject == nullptr) {
+        rec.rootObject = this;
+    }
+    if (rec.material == nullptr && m_material) {
+        rec.material = m_material.get();
+    }
+
     return true;
 }
+
 
 Point3 Object3D::anchorPoint(PivotAnchor anchor) const {
     if (anchor == PivotAnchor::Custom) {

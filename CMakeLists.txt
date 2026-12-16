@@ -82,4 +82,13 @@ if(CG_BUILD_TESTS)
     add_executable(test_vec3 tests/test_vec3.cpp)
     target_link_libraries(test_vec3 PRIVATE cg_core)
     add_test(NAME test_vec3 COMMAND test_vec3)
+
+    add_executable(test_math tests/test_math.cpp)
+    target_link_libraries(test_math PRIVATE cg_core)
+    add_test(NAME test_math COMMAND test_math)
+
+    add_executable(test_intersections tests/test_intersections.cpp)
+    target_link_libraries(test_intersections PRIVATE cg_core)
+    add_test(NAME test_intersections COMMAND test_intersections)
 endif()
+
