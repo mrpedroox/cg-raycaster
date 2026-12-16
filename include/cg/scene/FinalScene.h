@@ -12,7 +12,8 @@ enum class SceneId {
     PrimitivesAndUV    = 1, // As 4 primitivas obrigatórias + 5 materiais + textura UV
     TransformsAndPivot = 2, // Lab de pivôs: Poste no chão, Garrafa na borda da mesa, Shear e Espelho
     CalibrationStudio  = 3, // Caixa ortogonal xadrez p/ 1/2/3 Pontos de Fuga, Orto, Oblíqua e Spot
-    ChessCornerPick    = 4  // Tabuleiro c/ Rei (Crista), Rainha, Torre e Peão p/ teste de Pick/Grupo
+    ChessCornerPick    = 4, // Tabuleiro c/ Rei (Crista), Rainha, Torre e Peão p/ teste de Pick/Grupo
+    StreetNightV2      = 5  // Cópia revisada da Rua: sem formas soltas, mais mobiliário urbano + Tung Tung Sahur
 };
 
 struct SceneDescriptor {
@@ -30,6 +31,9 @@ public:
 
     // 1. Cenário Temático Principal (Item 1.1): Rua Interditada à Noite
     static Scene buildBlockedStreet(Camera* outDefaultCamera = nullptr);
+
+    // 1b. Rua Interditada v2 (cópia refinada): toda transformação aplicada a um objeto temático
+    static Scene buildStreetNightV2(Camera* outDefaultCamera = nullptr);
 
     // 3. Laboratório de Transformações e Pontos de Referência (Pivôs)
     static Scene buildTransformsAndPivotLab(Camera* outDefaultCamera = nullptr);

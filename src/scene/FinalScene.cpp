@@ -264,6 +264,9 @@ std::shared_ptr<CompositeObject> makeHouseWithLed(uint32_t& nextId,
 
 const std::vector<SceneDescriptor>& FinalScene::catalog() {
     static const std::vector<SceneDescriptor> kCatalog = {
+        {SceneId::StreetNightV2, "street-v2",
+         "0. Rua Interditada v2 (Final Refinada + Tung Tung Sahur)",
+         "Copia revisada da rua: sem formas soltas; arvores, banco, lixeira, hidrante, caixa de correio, placa PARE cisalhada, casa espelhada, lua e o Tung Tung Tung Sahur."},
         {SceneId::BlockedStreetFinal, "street",
          "1. Rua Interditada: Postes Spot, Cones e Casas LED (Principal)",
          "Cenario tematico no 1o octante com postes SpotLight, 5 cones bloqueando a via, placa texturizada, casas com telhado .obj + LEDs PointLight e luar Direcional."},
@@ -290,6 +293,10 @@ bool FinalScene::parseSlug(const std::string& slug, SceneId& outId) {
             return true;
         }
     }
+    if (slug == "v2" || slug == "sahur") {
+        outId = SceneId::StreetNightV2;
+        return true;
+    }
     if (slug == "final" || slug == "rua") {
         outId = SceneId::BlockedStreetFinal;
         return true;
@@ -309,6 +316,8 @@ Scene FinalScene::build(SceneId id, Camera* outDefaultCamera) {
             return TestScenes::buildCalibrationBox(outDefaultCamera);
         case SceneId::ChessCornerPick:
             return buildChessCorner(outDefaultCamera);
+        case SceneId::StreetNightV2:
+            return buildStreetNightV2(outDefaultCamera);
     }
     return buildBlockedStreet(outDefaultCamera);
 }
@@ -536,6 +545,269 @@ Scene FinalScene::buildBlockedStreet(Camera* outDefaultCamera) {
         outDefaultCamera->setProjection(ProjectionType::Perspective);
     }
 
+    return scene;
+}
+
+// ==============================================================================
+// 1b. RUA INTERDITADA v2 — cópia refinada: nada de formas soltas; cada transformação
+//     do edital está aplicada a um objeto que faz sentido na rua.
+//     - Translação: todos os objetos            - Rotação Z: braços dos postes
+//     - Quatérnio: cone derrubado (eixo arbitr.) - Escala: telhados .obj / copas
+//     - Cisalhamento: placa PARE entortada       - Espelho: Casa 2 = reflexo da Casa 1
+// ==============================================================================
+Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
+    uint32_t nextId = 2000;
+    Scene    scene;
+    scene.setAmbientLight(Color(0.15, 0.17, 0.24));
+    scene.setBackgroundColor(Color(0.025, 0.035, 0.08));
+
+    // ---------------- Materiais ----------------
+    const auto asphaltChecker = std::make_shared<CheckerTexture>(
+        Color(0.17, 0.18, 0.21), Color(0.14, 0.15, 0.18), 16.0, 32.0, false);
+    const auto asphaltMat = MaterialLibrary::makeTexturedMaterial(
+        asphaltChecker, "Asfalto_Texturizado", Color(0.10, 0.10, 0.12), 16.0);
+    const auto sidewalkMat = makeCustomMaterial(
+        "Concreto_Calcada", Color(0.22, 0.22, 0.24), Color(0.56, 0.57, 0.60), Color(0.04, 0.04, 0.04), 8.0);
+    const auto yellowLaneMat = makeCustomMaterial(
+        "Faixa_Amarela", Color(0.30, 0.24, 0.04), Color(0.95, 0.78, 0.12), Color(0.20, 0.20, 0.15), 16.0);
+    const auto steelMat = makeCustomMaterial(
+        "Aco_Escovado", Color(0.18, 0.20, 0.24), Color(0.36, 0.40, 0.46), Color(0.75, 0.78, 0.85), 96.0);
+    const auto goldHoodMat  = MaterialLibrary::makePolishedGold("Metal_Cupula");
+    const auto warmBulbMat  = makeGlowingLedMaterial("Bulbo_Quente", Color(1.0, 0.92, 0.68));
+    const auto rubberMat    = makeCustomMaterial(
+        "Borracha_Preta", Color(0.06, 0.06, 0.07), Color(0.12, 0.12, 0.14), Color(0.05, 0.05, 0.05), 8.0);
+    const auto coneOrangeMat = makeCustomMaterial(
+        "Plastico_Laranja", Color(0.25, 0.09, 0.02), Color(0.96, 0.36, 0.05), Color(0.85, 0.85, 0.85), 56.0);
+    const auto reflectiveMat = makeCustomMaterial(
+        "Faixa_Refletiva", Color(0.35, 0.35, 0.38), Color(0.95, 0.96, 0.98), Color(1.0, 1.0, 1.0), 80.0);
+    const std::string hazardPath = ensureHazardStripeTexture();
+    const auto hazardSignMat = MaterialLibrary::makeTexturedMaterial(
+        std::make_shared<ImageTexture>(hazardPath, true), "Placa_Listrada_UV", Color(0.35, 0.35, 0.35), 32.0);
+    const auto houseWallMat = makeCustomMaterial(
+        "Alvenaria_Creme", Color(0.24, 0.21, 0.17), Color(0.84, 0.76, 0.64), Color(0.05, 0.05, 0.05), 8.0);
+    const auto roofMat   = MaterialLibrary::makeMatteTerracotta("Telha_Ceramica");
+    const auto doorMat   = makeCustomMaterial(
+        "Madeira_Porta", Color(0.16, 0.09, 0.05), Color(0.46, 0.25, 0.12), Color(0.15, 0.12, 0.10), 20.0);
+    const auto windowMat = makeGlowingLedMaterial("Janela_Acesa", Color(1.0, 0.82, 0.45));
+    const auto cyanLedMat = makeGlowingLedMaterial("LED_Ciano", Color(0.22, 0.92, 1.00));
+    const auto barkMat   = makeCustomMaterial(
+        "Casca_Arvore", Color(0.10, 0.06, 0.03), Color(0.36, 0.22, 0.12), Color(0.02, 0.02, 0.02), 4.0);
+    const auto leafMat   = makeCustomMaterial(
+        "Folhagem_Fosca", Color(0.04, 0.12, 0.05), Color(0.16, 0.46, 0.20), Color(0.05, 0.08, 0.05), 6.0);
+    const auto benchWoodMat = makeCustomMaterial(
+        "Madeira_Banco", Color(0.18, 0.11, 0.05), Color(0.58, 0.36, 0.17), Color(0.20, 0.16, 0.12), 24.0);
+    const auto binGreenMat = makeCustomMaterial(
+        "Plastico_Lixeira", Color(0.04, 0.12, 0.08), Color(0.12, 0.42, 0.28), Color(0.60, 0.60, 0.60), 40.0);
+    const auto hydrantMat = MaterialLibrary::makeGlossyRedPlastic("Hidrante_Vermelho");
+    const auto mailBlueMat = makeCustomMaterial(
+        "Correio_Azul", Color(0.04, 0.07, 0.16), Color(0.14, 0.28, 0.62), Color(0.70, 0.70, 0.75), 64.0);
+    const auto stopRedMat = makeCustomMaterial(
+        "Placa_PARE", Color(0.22, 0.03, 0.03), Color(0.82, 0.08, 0.08), Color(0.9, 0.9, 0.9), 72.0);
+    const auto moonMat = makeCustomMaterial(
+        "Lua_Cheia", Color(2.4, 2.4, 2.2), Color(0.85, 0.85, 0.80), Color(0.0, 0.0, 0.0), 1.0);
+    // Tung Tung Tung Sahur: tronco de madeira clara, olhos, sobrancelhas e taco de baseball
+    const auto sahurWoodMat = makeCustomMaterial(
+        "Madeira_Sahur", Color(0.26, 0.17, 0.09), Color(0.80, 0.58, 0.34), Color(0.22, 0.18, 0.12), 18.0);
+    const auto batWoodMat = makeCustomMaterial(
+        "Madeira_Taco", Color(0.20, 0.12, 0.05), Color(0.62, 0.40, 0.18), Color(0.35, 0.30, 0.22), 40.0);
+    const auto eyeWhiteMat = makeCustomMaterial(
+        "Olho_Branco", Color(0.30, 0.30, 0.30), Color(0.96, 0.96, 0.96), Color(0.8, 0.8, 0.8), 64.0);
+    const auto pupilMat = makeCustomMaterial(
+        "Pupila_Preta", Color(0.01, 0.01, 0.01), Color(0.03, 0.03, 0.03), Color(0.6, 0.6, 0.6), 96.0);
+
+    // ---------------- 1. Rua, calçadas e faixas ----------------
+    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Rua_Asfalto", asphaltMat, 5.60, 0.20, 14.50, Transform::translate(6.80, 0.70, 8.85))));
+    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Calcada_Esquerda", sidewalkMat, 2.60, 0.36, 14.50, Transform::translate(2.70, 0.78, 8.85))));
+    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Calcada_Direita", sidewalkMat, 6.00, 0.36, 14.50, Transform::translate(12.60, 0.78, 8.85))));
+    for (int i = 0; i < 4; ++i) {
+        scene.addObject(std::make_shared<BoundedPlane>(BoundedPlane::rectangle(
+            nextId++, "Faixa_Viaria_" + std::to_string(i + 1), yellowLaneMat,
+            0.22, 1.55, Transform::translate(6.80, 0.805, 3.4 + i * 3.4))));
+    }
+
+    // ---------------- 2. Postes com SpotLight ----------------
+    scene.addObject(makeStreetLampPost(nextId, "Poste_Spot_Frente", Point3(3.35, 0.96, 9.50), 1.85,
+                                       steelMat, goldHoodMat, warmBulbMat));
+    scene.addObject(makeStreetLampPost(nextId, "Poste_Spot_Fundo", Point3(3.35, 0.96, 4.40), 1.85,
+                                       steelMat, goldHoodMat, warmBulbMat));
+
+    // ---------------- 3. Bloqueio: 5 cones (o 5º derrubado via Quatérnio) + cavalete UV ----------------
+    const double coneXs[5] = {4.65, 5.72, 6.80, 7.88, 8.95};
+    for (int i = 0; i < 5; ++i) {
+        Transform extra = Transform::identity();
+        if (i == 4) {
+            extra = Transform::rotateArbitraryAxis(Point3(0.29, 0.0, 0.0), Vec3(0.25, 0.0, 1.0), degToRad(-16.0));
+        }
+        scene.addObject(makeTrafficCone(nextId, "Cone_Bloqueio_" + std::to_string(i + 1),
+                                        Point3(coneXs[i], 0.80, 9.55), rubberMat, coneOrangeMat, reflectiveMat, extra));
+    }
+    auto barricade = std::make_shared<CompositeObject>(
+        nextId++, "Cavalete_Placa_Interditada", Transform::translate(6.80, 0.80, 7.55));
+    barricade->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+        nextId++, "Cavalete_Pe_Esq", steelMat, Transform::translate(-1.05, 0.55, 0.0), 0.06, 1.10)));
+    barricade->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+        nextId++, "Cavalete_Pe_Dir", steelMat, Transform::translate(1.05, 0.55, 0.0), 0.06, 1.10)));
+    barricade->addChild(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Placa_Textura_UV", hazardSignMat, 2.50, 0.64, 0.10, Transform::translate(0.0, 0.86, 0.0))));
+    scene.addObject(barricade);
+
+    // ---------------- 4. Casas: Casa 2 é o ESPELHO da Casa 1 (item 1.4.5) ----------------
+    scene.addObject(makeHouseWithLed(nextId, "Casa_1_Com_LED", Point3(12.55, 0.96, 9.85),
+                                     houseWallMat, roofMat, doorMat, windowMat, cyanLedMat));
+    {
+        auto house2 = makeHouseWithLed(nextId, "Casa_2_Espelhada", Point3(12.55, 0.96, 9.85),
+                                       houseWallMat, roofMat, doorMat, windowMat, cyanLedMat);
+        // Plano z = 7.35 entre as casas: reflete a Casa 1 para z = 4.85 (porta/janela invertidas, como gêmeas)
+        house2->setTransform(Transform::mirror(Point3(12.55, 0.96, 7.35), Vec3(0.0, 0.0, 1.0)) * house2->transform());
+        house2->refreshBounds();
+        scene.addObject(house2);
+    }
+
+    // ---------------- 5. Mobiliário urbano ----------------
+    // Árvores na calçada esquerda (tronco Cilindro + copa Esfera escalada = elipsoide)
+    const double treeZs[2] = {7.00, 14.00};
+    for (int i = 0; i < 2; ++i) {
+        auto tree = std::make_shared<CompositeObject>(
+            nextId++, "Arvore_" + std::to_string(i + 1), Transform::translate(2.10, 0.96, treeZs[i]));
+        tree->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Arvore_Tronco_" + std::to_string(i + 1), barkMat, Transform::translate(0.0, 0.90, 0.0), 0.14, 1.80)));
+        tree->addChild(std::make_shared<Sphere>(
+            nextId++, "Arvore_Copa_" + std::to_string(i + 1), leafMat,
+            Transform::translate(0.0, 2.35, 0.0) * Transform::scale(1.0, 1.25, 1.0), 0.70));
+        scene.addObject(tree);
+    }
+
+    // Banco de praça (caixas de madeira + pés de aço)
+    {
+        auto bench = std::make_shared<CompositeObject>(nextId++, "Banco_Praca", Transform::translate(2.05, 0.96, 11.20));
+        bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Banco_Assento", benchWoodMat, 0.48, 0.06, 1.40, Transform::translate(0.0, 0.45, 0.0))));
+        bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Banco_Encosto", benchWoodMat, 0.06, 0.42, 1.40, Transform::translate(-0.22, 0.75, 0.0))));
+        bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Banco_Pe_A", steelMat, 0.40, 0.42, 0.06, Transform::translate(0.0, 0.21, -0.60))));
+        bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Banco_Pe_B", steelMat, 0.40, 0.42, 0.06, Transform::translate(0.0, 0.21, 0.60))));
+        scene.addObject(bench);
+    }
+
+    // Lixeira (Cilindro + tampa tronco de Cone)
+    {
+        auto bin = std::make_shared<CompositeObject>(nextId++, "Lixeira", Transform::translate(10.15, 0.96, 12.70));
+        bin->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Lixeira_Corpo", binGreenMat, Transform::translate(0.0, 0.38, 0.0), 0.25, 0.76)));
+        bin->addChild(std::make_shared<Cone>(Cone::frustum(
+            nextId++, "Lixeira_Tampa", binGreenMat, Transform::translate(0.0, 0.81, 0.0), 0.28, 0.20, 0.10, true, true)));
+        scene.addObject(bin);
+    }
+
+    // Hidrante (Cilindro + domo Esfera + bocais Cilindro rotacionados em Z)
+    {
+        auto hyd = std::make_shared<CompositeObject>(nextId++, "Hidrante", Transform::translate(10.05, 0.96, 7.35));
+        hyd->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Hidrante_Corpo", hydrantMat, Transform::translate(0.0, 0.28, 0.0), 0.14, 0.56)));
+        hyd->addChild(std::make_shared<Sphere>(
+            nextId++, "Hidrante_Domo", hydrantMat, Transform::translate(0.0, 0.56, 0.0), 0.14));
+        hyd->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Hidrante_Bocais", hydrantMat,
+            Transform::translate(0.0, 0.38, 0.0) * Transform::rotateZ(degToRad(90.0)), 0.05, 0.40)));
+        scene.addObject(hyd);
+    }
+
+    // Caixa de correio diante da casa espelhada
+    {
+        auto mail = std::make_shared<CompositeObject>(nextId++, "Caixa_Correio", Transform::translate(10.20, 0.96, 2.90));
+        mail->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Correio_Haste", steelMat, Transform::translate(0.0, 0.45, 0.0), 0.04, 0.90)));
+        mail->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Correio_Caixa", mailBlueMat, 0.30, 0.26, 0.46, Transform::translate(0.0, 1.02, 0.0))));
+        scene.addObject(mail);
+    }
+
+    // Placa PARE entortada (Cisalhamento com pivô na base — base fixa na calçada, item 1.4.4)
+    {
+        const Point3 base(3.70, 0.96, 12.60);
+        auto stop = std::make_shared<CompositeObject>(nextId++, "Placa_PARE_Cisalhada", Transform::identity());
+        stop->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "PARE_Haste", steelMat, Transform::translate(0.0, 1.00, 0.0), 0.04, 2.00)));
+        stop->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "PARE_Disco", stopRedMat,
+            Transform::translate(0.0, 2.05, 0.03) * Transform::rotateX(degToRad(90.0)), 0.32, 0.04)));
+        stop->setTransform(Transform::shear(0.22, 0.0, 0.0, 0.0, 0.0, 0.0, base) *
+                           Transform::translate(base.x, base.y, base.z));
+        stop->refreshBounds();
+        scene.addObject(stop);
+    }
+
+    // Lua no céu (Esfera com Ka alto = autoiluminada) alinhada ao luar direcional
+    scene.addObject(std::make_shared<Sphere>(
+        nextId++, "Lua_Cheia", moonMat, Transform::translate(2.60, 9.60, 1.30), 0.70));
+
+    // ---------------- 6. TUNG TUNG TUNG SAHUR (tronco de madeira com taco) ----------------
+    {
+        auto sahur = std::make_shared<CompositeObject>(
+            nextId++, "Tung_Tung_Tung_Sahur", Transform::translate(6.10, 0.80, 11.40));
+        // Pernas
+        sahur->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Sahur_Perna_Esq", sahurWoodMat, Transform::translate(-0.15, 0.25, 0.0), 0.09, 0.50)));
+        sahur->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Sahur_Perna_Dir", sahurWoodMat, Transform::translate(0.15, 0.25, 0.0), 0.09, 0.50)));
+        // Corpo-tronco
+        sahur->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Sahur_Corpo_Tronco", sahurWoodMat, Transform::translate(0.0, 1.30, 0.0), 0.38, 1.60)));
+        // Olhos (esclera + pupila) voltados para +Z (câmera)
+        for (int s = -1; s <= 1; s += 2) {
+            const char* lado = (s < 0) ? "Esq" : "Dir";
+            sahur->addChild(std::make_shared<Sphere>(
+                nextId++, std::string("Sahur_Olho_") + lado, eyeWhiteMat,
+                Transform::translate(0.14 * s, 1.68, 0.32), 0.11));
+            sahur->addChild(std::make_shared<Sphere>(
+                nextId++, std::string("Sahur_Pupila_") + lado, pupilMat,
+                Transform::translate(0.14 * s, 1.68, 0.42), 0.05));
+            sahur->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, std::string("Sahur_Sobrancelha_") + lado, pupilMat, 0.20, 0.04, 0.05,
+                Transform::translate(0.14 * s, 1.86, 0.36) * Transform::rotateZ(degToRad(-14.0 * s)))));
+        }
+        // Boca séria
+        sahur->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Sahur_Boca", pupilMat, 0.24, 0.05, 0.05, Transform::translate(0.0, 1.40, 0.37))));
+        // Braço esquerdo caído e braço direito estendido segurando o taco
+        sahur->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Sahur_Braco_Esq", sahurWoodMat,
+            Transform::translate(-0.50, 1.25, 0.0) * Transform::rotateZ(degToRad(-20.0)), 0.06, 0.70)));
+        sahur->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Sahur_Braco_Dir", sahurWoodMat,
+            Transform::translate(0.58, 1.45, 0.0) * Transform::rotateZ(degToRad(90.0)), 0.06, 0.48)));
+        // Taco de baseball (tronco de Cone invertido: ponta grossa para cima)
+        sahur->addChild(std::make_shared<Cone>(Cone::frustum(
+            nextId++, "Sahur_Taco_Baseball", batWoodMat,
+            Transform::translate(0.88, 1.85, 0.0) * Transform::rotateZ(degToRad(-18.0)) * Transform::rotateX(PI),
+            0.10, 0.04, 1.10, true, true)));
+        scene.addObject(sahur);
+    }
+
+    // ---------------- 7. Luzes (Ambiente acima + 2 Spot + Pontual + Direcional) ----------------
+    scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
+        Point3(5.20, 5.18, 9.50), Point3(6.40, 0.80, 10.40) - Point3(5.20, 5.18, 9.50),
+        Color(1.00, 0.90, 0.66), 38.0, 20.0, 1.0, 0.015, 0.0015, "Spot_Poste_Principal")));
+    scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
+        Point3(5.20, 5.18, 4.40), Point3(6.80, 0.80, 5.60) - Point3(5.20, 5.18, 4.40),
+        Color(0.90, 0.82, 0.62), 38.0, 22.0, 1.0, 0.02, 0.002, "Spot_Poste_Fundo")));
+    scene.addLight(std::make_shared<PointLight>(
+        Point3(10.35, 3.10, 9.85), Color(0.32, 0.82, 0.96), 1.0, 0.06, 0.012, "Pontual_LED_Casa1"));
+    scene.addLight(std::make_shared<PointLight>(
+        Point3(10.35, 3.10, 4.85), Color(0.32, 0.82, 0.96), 1.0, 0.06, 0.012, "Pontual_LED_Casa2"));
+    scene.addLight(std::make_shared<DirectionalLight>(
+        Vec3(0.40, -0.85, 0.70), Color(0.24, 0.28, 0.40), "Direcional_Luar"));
+
+    if (outDefaultCamera != nullptr) {
+        outDefaultCamera->setLookAt(Point3(6.30, 3.85, 16.40), Point3(7.20, 2.05, 8.20), Point3(6.30, 4.85, 16.40));
+        outDefaultCamera->setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
+        outDefaultCamera->setProjection(ProjectionType::Perspective);
+    }
     return scene;
 }
 

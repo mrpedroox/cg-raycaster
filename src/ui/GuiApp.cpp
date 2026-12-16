@@ -77,6 +77,7 @@ const char* shortSceneButtonLabel(SceneId id) {
         case SceneId::PrimitivesAndUV:    return "Primitivas & UV";
         case SceneId::CalibrationStudio:  return "Sala de Fuga";
         case SceneId::ChessCornerPick:    return "Xadrez";
+        case SceneId::StreetNightV2:      return "Rua v2 + Sahur";
     }
     return "Cena";
 }
@@ -85,11 +86,11 @@ const char* shortSceneButtonLabel(SceneId id) {
 bool drawPillButton(const char* label, bool active, bool lightTheme, const ImVec2& size = ImVec2(0.0f, 0.0f)) {
     if (active) {
         const ImVec4 bg = lightTheme
-            ? ImVec4(0.76f, 0.33f, 0.18f, 1.00f)  // Terracota queimado
-            : ImVec4(0.83f, 0.52f, 0.17f, 1.00f); // Âmbar quente
+            ? ImVec4(0.18f, 0.45f, 0.38f, 1.00f)  // Terracota queimado
+            : ImVec4(0.47f, 0.70f, 0.56f, 1.00f); // Âmbar quente
         const ImVec4 hv = lightTheme
-            ? ImVec4(0.82f, 0.38f, 0.22f, 1.00f)
-            : ImVec4(0.89f, 0.58f, 0.22f, 1.00f);
+            ? ImVec4(0.22f, 0.52f, 0.44f, 1.00f)
+            : ImVec4(0.54f, 0.77f, 0.63f, 1.00f);
         const ImVec4 txt = lightTheme
             ? ImVec4(1.00f, 0.99f, 0.97f, 1.00f)
             : ImVec4(0.10f, 0.09f, 0.08f, 1.00f);
@@ -108,14 +109,14 @@ bool drawPillButton(const char* label, bool active, bool lightTheme, const ImVec
 // Botão de ação principal (CTA) com destaque quente
 bool drawPrimaryActionButton(const char* label, bool lightTheme, const ImVec2& size = ImVec2(-1.0f, 0.0f)) {
     const ImVec4 bg = lightTheme
-        ? ImVec4(0.76f, 0.33f, 0.18f, 1.00f)
-        : ImVec4(0.82f, 0.50f, 0.16f, 1.00f);
+        ? ImVec4(0.18f, 0.45f, 0.38f, 1.00f)
+        : ImVec4(0.47f, 0.70f, 0.56f, 1.00f);
     const ImVec4 hv = lightTheme
-        ? ImVec4(0.83f, 0.39f, 0.23f, 1.00f)
-        : ImVec4(0.90f, 0.57f, 0.22f, 1.00f);
+        ? ImVec4(0.22f, 0.52f, 0.44f, 1.00f)
+        : ImVec4(0.54f, 0.77f, 0.63f, 1.00f);
     const ImVec4 ac = lightTheme
-        ? ImVec4(0.66f, 0.27f, 0.14f, 1.00f)
-        : ImVec4(0.72f, 0.43f, 0.13f, 1.00f);
+        ? ImVec4(0.14f, 0.38f, 0.32f, 1.00f)
+        : ImVec4(0.38f, 0.60f, 0.47f, 1.00f);
     const ImVec4 txt = lightTheme
         ? ImVec4(1.00f, 0.99f, 0.97f, 1.00f)
         : ImVec4(0.10f, 0.09f, 0.08f, 1.00f);
@@ -135,8 +136,8 @@ void drawSectionHeading(const char* title, ImFont* boldFont, bool lightTheme) {
         ImGui::PushFont(boldFont);
     }
     const ImVec4 col = lightTheme
-        ? ImVec4(0.47f, 0.24f, 0.14f, 1.0f)
-        : ImVec4(0.90f, 0.64f, 0.30f, 1.0f);
+        ? ImVec4(0.16f, 0.36f, 0.31f, 1.0f)
+        : ImVec4(0.62f, 0.80f, 0.68f, 1.0f);
     ImGui::TextColored(col, "%s", title);
     if (boldFont != nullptr) {
         ImGui::PopFont();
@@ -258,7 +259,7 @@ int GuiApp::run(int smokeTestFrames,
         return 1;
     }
 
-    loadScene(SceneId::BlockedStreetFinal);
+    loadScene(SceneId::StreetNightV2);
 
     int  frameCounter  = 0;
     auto prevFrameTime = std::chrono::steady_clock::now();
@@ -287,7 +288,7 @@ int GuiApp::run(int smokeTestFrames,
         if (m_lightPaperTheme) {
             glClearColor(0.93f, 0.91f, 0.88f, 1.0f);
         } else {
-            glClearColor(0.10f, 0.09f, 0.08f, 1.0f);
+            glClearColor(0.105f, 0.11f, 0.115f, 1.0f);
         }
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -449,10 +450,10 @@ void GuiApp::applyTheme(bool lightPaperTheme) {
         c[ImGuiCol_ScrollbarBg]          = ImVec4(0.93f, 0.91f, 0.88f, 0.60f);
         c[ImGuiCol_ScrollbarGrab]        = ImVec4(0.74f, 0.70f, 0.64f, 1.00f);
         c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.64f, 0.59f, 0.52f, 1.00f);
-        c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.76f, 0.33f, 0.18f, 1.00f);
-        c[ImGuiCol_CheckMark]            = ImVec4(0.76f, 0.33f, 0.18f, 1.00f);
-        c[ImGuiCol_SliderGrab]           = ImVec4(0.76f, 0.33f, 0.18f, 1.00f);
-        c[ImGuiCol_SliderGrabActive]     = ImVec4(0.63f, 0.25f, 0.12f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.18f, 0.45f, 0.38f, 1.00f);
+        c[ImGuiCol_CheckMark]            = ImVec4(0.18f, 0.45f, 0.38f, 1.00f);
+        c[ImGuiCol_SliderGrab]           = ImVec4(0.18f, 0.45f, 0.38f, 1.00f);
+        c[ImGuiCol_SliderGrabActive]     = ImVec4(0.14f, 0.38f, 0.32f, 1.00f);
         c[ImGuiCol_Button]               = ImVec4(0.90f, 0.88f, 0.83f, 1.00f);
         c[ImGuiCol_ButtonHovered]        = ImVec4(0.85f, 0.81f, 0.75f, 1.00f);
         c[ImGuiCol_ButtonActive]         = ImVec4(0.79f, 0.74f, 0.67f, 1.00f);
@@ -463,30 +464,30 @@ void GuiApp::applyTheme(bool lightPaperTheme) {
     } else {
         // Paleta "Grafite Quente & Âmbar" — Escuro editorial (zero azul/ciano padrão de IA!)
         ImGui::StyleColorsDark();
-        c[ImGuiCol_Text]                 = ImVec4(0.93f, 0.91f, 0.87f, 1.00f);
-        c[ImGuiCol_TextDisabled]         = ImVec4(0.58f, 0.55f, 0.50f, 1.00f);
-        c[ImGuiCol_WindowBg]             = ImVec4(0.11f, 0.10f, 0.09f, 1.00f);
-        c[ImGuiCol_ChildBg]              = ImVec4(0.15f, 0.14f, 0.13f, 1.00f);
-        c[ImGuiCol_PopupBg]              = ImVec4(0.16f, 0.15f, 0.14f, 0.98f);
-        c[ImGuiCol_Border]               = ImVec4(0.27f, 0.25f, 0.22f, 1.00f);
+        c[ImGuiCol_Text]                 = ImVec4(0.90f, 0.91f, 0.90f, 1.00f);
+        c[ImGuiCol_TextDisabled]         = ImVec4(0.55f, 0.57f, 0.58f, 1.00f);
+        c[ImGuiCol_WindowBg]             = ImVec4(0.105f, 0.11f, 0.115f, 1.00f);
+        c[ImGuiCol_ChildBg]              = ImVec4(0.145f, 0.152f, 0.16f, 1.00f);
+        c[ImGuiCol_PopupBg]              = ImVec4(0.15f, 0.16f, 0.17f, 0.98f);
+        c[ImGuiCol_Border]               = ImVec4(0.25f, 0.27f, 0.28f, 1.00f);
         c[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-        c[ImGuiCol_FrameBg]              = ImVec4(0.20f, 0.19f, 0.17f, 1.00f);
-        c[ImGuiCol_FrameBgHovered]       = ImVec4(0.25f, 0.23f, 0.20f, 1.00f);
-        c[ImGuiCol_FrameBgActive]        = ImVec4(0.29f, 0.26f, 0.22f, 1.00f);
+        c[ImGuiCol_FrameBg]              = ImVec4(0.19f, 0.20f, 0.21f, 1.00f);
+        c[ImGuiCol_FrameBgHovered]       = ImVec4(0.23f, 0.25f, 0.26f, 1.00f);
+        c[ImGuiCol_FrameBgActive]        = ImVec4(0.27f, 0.30f, 0.30f, 1.00f);
         c[ImGuiCol_ScrollbarBg]          = ImVec4(0.12f, 0.11f, 0.10f, 0.80f);
         c[ImGuiCol_ScrollbarGrab]        = ImVec4(0.32f, 0.30f, 0.27f, 1.00f);
         c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.40f, 0.37f, 0.33f, 1.00f);
-        c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.83f, 0.52f, 0.17f, 1.00f);
-        c[ImGuiCol_CheckMark]            = ImVec4(0.86f, 0.56f, 0.20f, 1.00f);
-        c[ImGuiCol_SliderGrab]           = ImVec4(0.83f, 0.52f, 0.17f, 1.00f);
-        c[ImGuiCol_SliderGrabActive]     = ImVec4(0.92f, 0.62f, 0.25f, 1.00f);
-        c[ImGuiCol_Button]               = ImVec4(0.22f, 0.20f, 0.18f, 1.00f);
-        c[ImGuiCol_ButtonHovered]        = ImVec4(0.28f, 0.26f, 0.23f, 1.00f);
-        c[ImGuiCol_ButtonActive]         = ImVec4(0.34f, 0.30f, 0.25f, 1.00f);
-        c[ImGuiCol_Header]               = ImVec4(0.26f, 0.22f, 0.17f, 1.00f);
-        c[ImGuiCol_HeaderHovered]        = ImVec4(0.33f, 0.27f, 0.20f, 1.00f);
-        c[ImGuiCol_HeaderActive]         = ImVec4(0.40f, 0.31f, 0.21f, 1.00f);
-        c[ImGuiCol_Separator]            = ImVec4(0.27f, 0.25f, 0.22f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.47f, 0.70f, 0.56f, 1.00f);
+        c[ImGuiCol_CheckMark]            = ImVec4(0.52f, 0.76f, 0.62f, 1.00f);
+        c[ImGuiCol_SliderGrab]           = ImVec4(0.47f, 0.70f, 0.56f, 1.00f);
+        c[ImGuiCol_SliderGrabActive]     = ImVec4(0.58f, 0.80f, 0.66f, 1.00f);
+        c[ImGuiCol_Button]               = ImVec4(0.20f, 0.215f, 0.225f, 1.00f);
+        c[ImGuiCol_ButtonHovered]        = ImVec4(0.26f, 0.28f, 0.29f, 1.00f);
+        c[ImGuiCol_ButtonActive]         = ImVec4(0.30f, 0.34f, 0.33f, 1.00f);
+        c[ImGuiCol_Header]               = ImVec4(0.19f, 0.27f, 0.24f, 1.00f);
+        c[ImGuiCol_HeaderHovered]        = ImVec4(0.23f, 0.33f, 0.29f, 1.00f);
+        c[ImGuiCol_HeaderActive]         = ImVec4(0.27f, 0.40f, 0.34f, 1.00f);
+        c[ImGuiCol_Separator]            = ImVec4(0.25f, 0.27f, 0.28f, 1.00f);
     }
 }
 
@@ -517,7 +518,7 @@ bool GuiApp::initWindowAndImGui() {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     loadTypography();
-    applyTheme(true);
+    applyTheme(false);
 
     ImGui_ImplGlfw_InitForOpenGL(m_window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
@@ -626,7 +627,7 @@ void GuiApp::loadScene(SceneId id) {
     // Evita selecionar o piso/asfalto/calçada no carregamento inicial: foca no 1º objeto de destaque
     for (std::size_t i = 0; i < m_scene.objects().size(); ++i) {
         const std::string& nm = m_scene.objects()[i]->name();
-        if (nm.find("Cone_Bloqueio_3") != std::string::npos ||
+        if (nm.find("Tung_Tung") != std::string::npos || nm.find("Cone_Bloqueio_3") != std::string::npos ||
             nm.find("Poste_Escala") != std::string::npos ||
             nm.find("Crystal") != std::string::npos ||
             nm.find("Rei_Dourado") != std::string::npos ||
@@ -1023,8 +1024,8 @@ void GuiApp::drawTopHeaderBar() {
         ImGui::PushFont(m_fontBold);
     }
     const ImVec4 brandCol = m_lightPaperTheme
-        ? ImVec4(0.66f, 0.26f, 0.13f, 1.0f)
-        : ImVec4(0.92f, 0.62f, 0.24f, 1.0f);
+        ? ImVec4(0.16f, 0.40f, 0.34f, 1.0f)
+        : ImVec4(0.62f, 0.82f, 0.68f, 1.0f);
     ImGui::TextColored(brandCol, "BANCADA 3D");
     if (m_fontBold != nullptr) {
         ImGui::PopFont();
@@ -1164,7 +1165,7 @@ void GuiApp::drawViewportCanvas(float height) {
         ImGui::SameLine(0.0f, 14.0f);
         const ImVec4 msgCol = m_statusIsError
             ? ImVec4(0.80f, 0.18f, 0.16f, 1.0f)
-            : (m_lightPaperTheme ? ImVec4(0.58f, 0.25f, 0.12f, 1.0f) : ImVec4(0.90f, 0.65f, 0.28f, 1.0f));
+            : (m_lightPaperTheme ? ImVec4(0.16f, 0.40f, 0.34f, 1.0f) : ImVec4(0.62f, 0.82f, 0.68f, 1.0f));
         ImGui::TextColored(msgCol, "• %s", m_statusMessage.c_str());
     }
 
@@ -1397,7 +1398,7 @@ void GuiApp::drawViewportCanvas(float height) {
                     };
                     for (const auto& e : edges) {
                         if (vis[e[0]] && vis[e[1]]) {
-                            dl->AddLine(corners[e[0]], corners[e[1]], IM_COL32(245, 158, 66, 220), 1.7f);
+                            dl->AddLine(corners[e[0]], corners[e[1]], IM_COL32(150, 220, 180, 220), 1.7f);
                         }
                     }
                 }
@@ -1412,7 +1413,7 @@ void GuiApp::drawViewportCanvas(float height) {
                         ImVec2(piv2d.x, piv2d.y + r),
                         ImVec2(piv2d.x - r, piv2d.y)
                     };
-                    dl->AddQuadFilled(dPts[0], dPts[1], dPts[2], dPts[3], IM_COL32(255, 112, 52, 245));
+                    dl->AddQuadFilled(dPts[0], dPts[1], dPts[2], dPts[3], IM_COL32(232, 96, 140, 245));
                     dl->AddQuad(dPts[0], dPts[1], dPts[2], dPts[3], IM_COL32(255, 250, 240, 245), 1.4f);
                     dl->AddText(ImVec2(piv2d.x + 8, piv2d.y - 7), IM_COL32(255, 238, 210, 255), "PIVÔ");
                 }
@@ -1510,8 +1511,8 @@ void GuiApp::drawPickTelemetryStrip() {
                     m_lastPickPx, m_lastPickPy, root, leaf, tipo, mat);
 
         const ImVec4 coordCol = m_lightPaperTheme
-            ? ImVec4(0.68f, 0.25f, 0.11f, 1.0f)
-            : ImVec4(0.95f, 0.68f, 0.28f, 1.0f);
+            ? ImVec4(0.16f, 0.40f, 0.34f, 1.0f)
+            : ImVec4(0.66f, 0.86f, 0.72f, 1.0f);
         ImGui::TextColored(coordCol, "Ponto 3D no Mundo: (%.3f, %.3f, %.3f)",
                            rec.point.x, rec.point.y, rec.point.z);
         ImGui::SameLine(0.0f, 16.0f);
@@ -1754,12 +1755,12 @@ void GuiApp::drawPivotAnchorWidget(const AABB& bounds) {
             }
 
             if (active) {
-                const ImU32 actCol = m_lightPaperTheme ? IM_COL32(194, 84, 45, 255) : IM_COL32(225, 142, 46, 255);
+                const ImU32 actCol = m_lightPaperTheme ? IM_COL32(46, 115, 97, 255) : IM_COL32(120, 180, 145, 255);
                 dl->AddCircleFilled(pt, 6.2f, actCol, 16);
                 dl->AddCircle(pt, 6.2f, IM_COL32(255, 255, 255, 235), 16, 1.5f);
             } else {
                 const ImU32 dotCol = hovered
-                    ? (m_lightPaperTheme ? IM_COL32(160, 80, 50, 230) : IM_COL32(215, 150, 75, 230))
+                    ? (m_lightPaperTheme ? IM_COL32(50, 110, 95, 230) : IM_COL32(130, 190, 155, 230))
                     : (m_lightPaperTheme ? IM_COL32(125, 116, 104, 220) : IM_COL32(130, 122, 110, 220));
                 dl->AddCircleFilled(pt, hovered ? 5.0f : 3.8f, dotCol, 12);
             }

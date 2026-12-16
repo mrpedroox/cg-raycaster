@@ -121,7 +121,7 @@ private:
     int          m_texHeight{0};
 
     // Tema e navegação visual da bancada
-    bool             m_lightPaperTheme{true}; // Default: Papel Técnico & Terracota (diferente do padrão dark de IA)
+    bool             m_lightPaperTheme{false}; // Default: Papel Técnico & Terracota (diferente do padrão dark de IA)
     InspectorSection m_inspectorSection{InspectorSection::Geometry};
     TransformTool    m_transformTool{TransformTool::Move};
     OutlinerFilter   m_outlinerFilter{OutlinerFilter::Objects};
