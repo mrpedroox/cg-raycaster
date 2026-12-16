@@ -1,7 +1,7 @@
 #include "cg/transform/Transform.h"
 #include <cmath>
 #include <stdexcept>
-
+#include "cg/math/Quaternion.h"
 namespace cg {
 
 Transform::Transform()
@@ -100,30 +100,8 @@ Transform Transform::rotateZ(double radians) {
 Transform Transform::rotateArbitraryAxis(const Point3& axisOrigin,
                                          const Vec3& axisDir,
                                          double radians) {
-    if (axisDir.lengthSquared() <= 1e-12) {
-        throw std::invalid_argument("Transform::rotateArbitraryAxis: eixo nulo");
-    }
-
-    const Vec3   u        = axisDir.normalized();
-    const double halfAng  = 0.5 * radians;
-    const double w        = std::cos(halfAng);
-    const double sinHalf  = std::sin(halfAng);
-    const double x        = u.x * sinHalf;
-    const double y        = u.y * sinHalf;
-    const double z        = u.z * sinHalf;
-
-    Mat4 rot = Mat4::identity();
-    rot.m[0][0] = 1.0 - 2.0 * (y * y + z * z);
-    rot.m[0][1] = 2.0 * (x * y - w * z);
-    rot.m[0][2] = 2.0 * (x * z + w * y);
-
-    rot.m[1][0] = 2.0 * (x * y + w * z);
-    rot.m[1][1] = 1.0 - 2.0 * (x * x + z * z);
-    rot.m[1][2] = 2.0 * (y * z - w * x);
-
-    rot.m[2][0] = 2.0 * (x * z - w * y);
-    rot.m[2][1] = 2.0 * (y * z + w * x);
-    rot.m[2][2] = 1.0 - 2.0 * (x * x + y * y);
+    const Quaternion q   = Quaternion::fromAxisAngle(axisDir, radians);
+    const Mat4       rot = q.toMat4();
 
     const Transform rotationOnly(rot, transposeLinear3x3(rot), false);
     const Transform toOrigin   = Transform::translate(-axisOrigin.x, -axisOrigin.y, -axisOrigin.z);
@@ -131,6 +109,7 @@ Transform Transform::rotateArbitraryAxis(const Point3& axisOrigin,
 
     return fromOrigin * rotationOnly * toOrigin;
 }
+
 
 Transform Transform::scale(double sx, double sy, double sz) {
     if (std::abs(sx) <= 1e-12 || std::abs(sy) <= 1e-12 || std::abs(sz) <= 1e-12) {
