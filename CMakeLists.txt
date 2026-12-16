@@ -17,14 +17,16 @@ find_package(OpenMP)
 # ==============================================================================
 set(CG_CORE_SOURCES
     src/camera/Camera.cpp
-    src/geometry/BoundedPlane.cpp
     src/camera/CameraPresets.cpp
+    src/geometry/BoundedPlane.cpp
     src/geometry/CompositeObject.cpp
     src/geometry/Cone.cpp
     src/geometry/Cylinder.cpp
     src/geometry/Mesh.cpp
     src/geometry/MeshBuilder.cpp
     src/geometry/Object3D.cpp
+    src/geometry/Sphere.cpp
+    src/geometry/Triangle.cpp
     src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
     src/io/ObjLoader.cpp
@@ -132,6 +134,7 @@ if(CG_BUILD_TESTS)
     add_executable(test_intersections tests/test_intersections.cpp)
     target_link_libraries(test_intersections PRIVATE cg_core)
     add_test(NAME test_intersections COMMAND test_intersections)
+
     add_executable(test_octant_validation tests/test_octant_validation.cpp)
     target_link_libraries(test_octant_validation PRIVATE cg_core)
     add_test(NAME test_octant_validation COMMAND test_octant_validation)

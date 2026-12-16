@@ -144,4 +144,44 @@ Ray Camera::generateRay(double pixelX, double pixelY, int imageWidth, int imageH
     return Ray(origin, dir);
 }
 
+bool Camera::projectPoint(const Point3& worldPoint,
+                          int imageWidth,
+                          int imageHeight,
+                          double& outPixelX,
+                          double& outPixelY) const {
+    if (imageWidth <= 0 || imageHeight <= 0) {
+        return false;
+    }
+
+    const Vec3   delta  = worldPoint - m_eye;
+    const double xCam   = dot(delta, m_ic);
+    const double yCam   = dot(delta, m_jc);
+    const double zFront = -dot(delta, m_kc);
+
+    if (zFront <= 1e-4) {
+        return false;
+    }
+
+    double xc = 0.0;
+    double yc = 0.0;
+    if (m_projection == ProjectionType::Perspective) {
+        xc = (m_focalDistance * xCam) / zFront;
+        yc = (m_focalDistance * yCam) / zFront;
+    } else if (m_projection == ProjectionType::Orthographic) {
+        xc = xCam;
+        yc = yCam;
+    } else {
+        const double sx = m_obliqueScaleL * std::cos(m_obliqueAngleRad);
+        const double sy = m_obliqueScaleL * std::sin(m_obliqueAngleRad);
+        xc              = xCam + zFront * sx;
+        yc              = yCam + zFront * sy;
+    }
+
+    const double u = (xc - m_xmin) / (m_xmax - m_xmin);
+    const double v = (m_ymax - yc) / (m_ymax - m_ymin);
+    outPixelX      = u * static_cast<double>(imageWidth);
+    outPixelY      = v * static_cast<double>(imageHeight);
+    return true;
+}
+
 } // namespace cg

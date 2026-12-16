@@ -666,42 +666,42 @@ flowchart LR
 
 | ID | Requisito do Roteiro | Categoria / Valor | Prioridade | Módulo / Arquivo(s) | Responsável | Marco | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1.1** | Coerência temática do cenário | Obrigatório | P1 (Final) | `scene/FinalScene.*` *(TBD)* | Equipe (TBD) | M5 | `[?]` Tema em aberto |
-| **1.2** | Coordenadas no 1º octante ($x,y,z > 0$) | Obrigatório | P0 | `math/AABB.h`, `scene/Scene.*`, `scene/TestScenes.*` | Membro A + B | M1/M2 | `[ ]` Planejado |
-| **1.3.1a** | Objeto: Esfera | Obrigatório | P1 | `geometry/Sphere.*` | Membro A | M1 | `[ ]` Planejado |
-| **1.3.1b** | Objeto: Cilindro (com tampas) | Obrigatório | P1 | `geometry/Cylinder.*` | Membro A | M2 | `[ ]` Planejado |
-| **1.3.1c** | Objeto: Cone (com tampa) | Obrigatório | P1 | `geometry/Cone.*` | Membro A | M2 | `[ ]` Planejado |
-| **1.3.1d** | Objeto: Malha (procedural + `.obj`) | Obrigatório | P1 | `geometry/Triangle.*`, `Mesh.*`, `MeshBuilder.*`, `io/ObjLoader.*` | Membro A | M2 | `[ ]` Planejado |
-| **1.3.2** | Materiais ($\ge 4$ distintos) | Obrigatório | P1 | `scene/Material.h`, `scene/TestScenes.*` | Membro B | M2 | `[ ]` Planejado |
-| **1.3.3** | Textura ($\ge 1$ aplicada) | Obrigatório | P1 | `scene/Texture.*`, `io/ImageTexture.*` | Membro B | M2 | `[ ]` Planejado |
-| **1.4.1** | Transformação: Translação | Obrigatório | P1 | `transform/Transform.*` | Membro A | M1 | `[ ]` Planejado |
-| **1.4.2a** | Rotação em torno de $X$, $Y$ ou $Z$ | Obrigatório | P1 | `transform/Transform.*` | Membro A | M2 | `[ ]` Planejado |
-| **1.4.2b** | Rotação em eixo arbitrário (**Quatérnios**) | Obrigatório | P1 | `math/Quaternion.*`, `transform/Transform.*` | Membro A | M2 | `[ ]` Planejado |
-| **1.4.3** | Transformação: Escala | Obrigatório | P1 | `transform/Transform.*` | Membro A | M1 | `[ ]` Planejado |
-| **1.4.4** | Cisalhamento (*Shear*) | **Bônus (+0.5)** | P2 | `transform/Transform.*` | Membro A | M3 | `[ ]` Planejado |
-| **1.4.5** | Espelho em plano arbitrário | **Bônus (+0.5)** | P2 | `transform/Transform.*` | Membro A | M3 | `[ ]` Planejado |
-| **1.5.1** | Fonte luminosa Pontual | Obrigatório | P1 | `scene/PointLight.*` | Membro B | M1 | `[ ]` Planejado |
-| **1.5.2** | Fonte luminosa Spot | **Bônus (+1.0)** | P2 | `scene/SpotLight.*` | Membro B | M3 | `[ ]` Planejado |
-| **1.5.3** | Fonte luminosa Direcional | **Bônus (+0.5)** | P2 | `scene/DirectionalLight.*` | Membro B | M3 | `[ ]` Planejado |
-| **1.5.4** | Fonte luminosa Ambiente | Obrigatório | P1 | `scene/Scene.*`, `render/PhongShader.*` | Membro B | M1 | `[ ]` Planejado |
-| **2.1.1** | Câmera: Posição (`Eye`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **2.1.2** | Câmera: Direção de visada (`At point`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **2.1.3** | Câmera: Orientação (`Up point`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **2.2.1** | Câmera: Distância focal ($d$) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **2.2.2** | Câmera: Janela (`xmin, xmax, ymin, ymax`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **3.1** | Projeção Perspectiva | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[ ]` Planejado |
-| **3.1.1.1** | Aumentar campo de visão (*Zoom Out*) | Obrigatório | P1 | `camera/Camera.*`, `CameraPresets.*` | Membro C | M1 | `[ ]` Planejado |
-| **3.1.1.2** | Diminuir campo de visão (*Zoom In*) | Obrigatório | P1 | `camera/Camera.*`, `CameraPresets.*` | Membro C | M1 | `[ ]` Planejado |
-| **3.1.2.1** | Perspectiva com 1 ponto de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[ ]` Planejado |
-| **3.1.2.2** | Perspectiva com 2 pontos de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[ ]` Planejado |
-| **3.1.2.3** | Perspectiva com 3 ou mais pontos de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[ ]` Planejado |
-| **3.2** | Projeção Ortográfica | **Bônus (+0.5)** | P2 | `camera/Camera.*` | Membro C | M3 | `[ ]` Planejado |
-| **3.3** | Projeção Oblíqua (Cavalier / Cabinet) | **Bônus (+0.5)** | P2 | `camera/Camera.*` | Membro C | M3 | `[ ]` Planejado |
-| **4** | Sombra (*Shadow Rays*) | Obrigatório | P1 | `scene/Scene.*`, `render/PhongShader.*` | Membro B | M1 | `[ ]` Planejado |
-| **5.1** | Interatividade: Função de `Pick` | Obrigatório | P1 | `picking/Picker.*`, `apps/main_cli.cpp` | Membro C | M2 | `[ ]` Planejado |
-| **5.2** | Interface gráfica (Dear ImGui) | **Bônus (+0.5~1.0)** | P3 | `ui/GuiApp.*`, `apps/main_gui.cpp` | Membro C | M4 | `[ ]` Planejado |
-| **6** | Imagem $\ge 500 \times 500$ pixels | Obrigatório | P1 | `render/Renderer.*`, `io/ImageWriter.*` | Membro B | M0/M1 | `[ ]` Planejado |
-| **7** | Criatividade e beleza | **Bônus (até +1.0)** | P3 | `scene/FinalScene.*` *(TBD)*, `Renderer.*` (SSAA) | Equipe (TBD) | M5 | `[?]` Tema em aberto |
+| **1.1** | Coerência temática do cenário | Obrigatório | P1 (Final) | `scene/FinalScene.*` *(TBD)* | Equipe (TBD) | M5 | `[?]` Em planejamento (`M5`) |
+| **1.2** | Coordenadas no 1º octante ($x,y,z > 0$) | Obrigatório | P0 | `math/AABB.h`, `scene/Scene.*`, `scene/TestScenes.*` | Membro A + B | M1/M2 | `[x]` Concluído |
+| **1.3.1a** | Objeto: Esfera | Obrigatório | P1 | `geometry/Sphere.*` | Membro A | M1 | `[x]` Concluído |
+| **1.3.1b** | Objeto: Cilindro (com tampas) | Obrigatório | P1 | `geometry/Cylinder.*` | Membro A | M2 | `[x]` Concluído |
+| **1.3.1c** | Objeto: Cone (com tampa) | Obrigatório | P1 | `geometry/Cone.*` | Membro A | M2 | `[x]` Concluído |
+| **1.3.1d** | Objeto: Malha (procedural + `.obj`) | Obrigatório | P1 | `geometry/Triangle.*`, `Mesh.*`, `MeshBuilder.*`, `io/ObjLoader.*` | Membro A | M2 | `[x]` Concluído (`.obj` final em `M5`) |
+| **1.3.2** | Materiais ($\ge 4$ distintos) | Obrigatório | P1 | `scene/Material.h`, `scene/TestScenes.*` | Membro B | M2 | `[x]` Concluído |
+| **1.3.3** | Textura ($\ge 1$ aplicada) | Obrigatório | P1 | `scene/Texture.*`, `io/ImageTexture.*` | Membro B | M2 | `[x]` Concluído |
+| **1.4.1** | Transformação: Translação | Obrigatório | P1 | `transform/Transform.*` | Membro A | M1 | `[x]` Concluído |
+| **1.4.2a** | Rotação em torno de $X$, $Y$ ou $Z$ | Obrigatório | P1 | `transform/Transform.*` | Membro A | M2 | `[x]` Concluído |
+| **1.4.2b** | Rotação em eixo arbitrário (**Quatérnios**) | Obrigatório | P1 | `math/Quaternion.*`, `transform/Transform.*` | Membro A | M2 | `[x]` Concluído |
+| **1.4.3** | Transformação: Escala | Obrigatório | P1 | `transform/Transform.*` | Membro A | M1 | `[x]` Concluído |
+| **1.4.4** | Cisalhamento (*Shear*) | **Bônus (+0.5)** | P2 | `transform/Transform.*` | Membro A | M3 | `[x]` Concluído |
+| **1.4.5** | Espelho em plano arbitrário | **Bônus (+0.5)** | P2 | `transform/Transform.*` | Membro A | M3 | `[x]` Concluído |
+| **1.5.1** | Fonte luminosa Pontual | Obrigatório | P1 | `scene/PointLight.*` | Membro B | M1 | `[x]` Concluído |
+| **1.5.2** | Fonte luminosa Spot | **Bônus (+1.0)** | P2 | `scene/SpotLight.*` | Membro B | M3 | `[x]` Concluído |
+| **1.5.3** | Fonte luminosa Direcional | **Bônus (+0.5)** | P2 | `scene/DirectionalLight.*` | Membro B | M3 | `[x]` Concluído |
+| **1.5.4** | Fonte luminosa Ambiente | Obrigatório | P1 | `scene/Scene.*`, `render/PhongShader.*` | Membro B | M1 | `[x]` Concluído |
+| **2.1.1** | Câmera: Posição (`Eye`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **2.1.2** | Câmera: Direção de visada (`At point`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **2.1.3** | Câmera: Orientação (`Up point`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **2.2.1** | Câmera: Distância focal ($d$) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **2.2.2** | Câmera: Janela (`xmin, xmax, ymin, ymax`) | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **3.1** | Projeção Perspectiva | Obrigatório | P1 | `camera/Camera.*` | Membro C | M1 | `[x]` Concluído |
+| **3.1.1.1** | Aumentar campo de visão (*Zoom Out*) | Obrigatório | P1 | `camera/Camera.*`, `CameraPresets.*` | Membro C | M1 | `[x]` Concluído |
+| **3.1.1.2** | Diminuir campo de visão (*Zoom In*) | Obrigatório | P1 | `camera/Camera.*`, `CameraPresets.*` | Membro C | M1 | `[x]` Concluído |
+| **3.1.2.1** | Perspectiva com 1 ponto de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[x]` Concluído |
+| **3.1.2.2** | Perspectiva com 2 pontos de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[x]` Concluído |
+| **3.1.2.3** | Perspectiva com 3 ou mais pontos de fuga | **Bônus (+0.5)** | P2 | `camera/CameraPresets.*` | Membro C | M3 | `[x]` Concluído |
+| **3.2** | Projeção Ortográfica | **Bônus (+0.5)** | P2 | `camera/Camera.*` | Membro C | M3 | `[x]` Concluído |
+| **3.3** | Projeção Oblíqua (Cavalier / Cabinet) | **Bônus (+0.5)** | P2 | `camera/Camera.*` | Membro C | M3 | `[x]` Concluído |
+| **4** | Sombra (*Shadow Rays*) | Obrigatório | P1 | `scene/Scene.*`, `render/PhongShader.*` | Membro B | M1 | `[x]` Concluído |
+| **5.1** | Interatividade: Função de `Pick` | Obrigatório | P1 | `picking/Picker.*`, `apps/main_cli.cpp` | Membro C | M2 | `[x]` Concluído |
+| **5.2** | Interface gráfica (Dear ImGui) | **Bônus (+0.5~1.0)** | P3 | `ui/GuiApp.*`, `apps/main_gui.cpp` | Membro C | M4 | `[x]` Concluído |
+| **6** | Imagem $\ge 500 \times 500$ pixels | Obrigatório | P1 | `render/Renderer.*`, `io/ImageWriter.*` | Membro B | M0/M1 | `[x]` Concluído |
+| **7** | Criatividade e beleza | **Bônus (até +1.0)** | P3 | `scene/FinalScene.*` *(TBD)*, `Renderer.*` (SSAA) | Equipe (TBD) | M5 | `[?]` Em planejamento (`M5`) |
 
 ### 6.2. Ordem de Ataque aos Bônus por ROI (Após Motor Obrigatório em `M2`)
 

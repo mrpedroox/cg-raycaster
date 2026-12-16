@@ -2,16 +2,16 @@
 
 Motor de **Ray Casting em CPU** desenvolvido em **C++17** com build via **CMake**, paralelização com **OpenMP** e interface gráfica interativa opcional em **GLFW + OpenGL3 + Dear ImGui**, criado para o trabalho final da disciplina de **Computação Gráfica**.
 
-> **Status atual:** **Frentes do Membro B (`M1`–`M3`) e Membro C (`M1`–`M4`) concluídas e validadas** (Iluminação completa com 4 fontes, Sombras, Materiais, Texturas UV, `Renderer` OpenMP + SSAA, `Camera` Perspectiva/Ortográfica/Oblíqua, Presets de 1/2/3+ pontos de fuga, `Picker`, CLI completo e GUI interativa em Dear ImGui).  
-> **Pendências:** entregas do **Membro A** (`Mat4::inverse`, fábricas de `Transform`, `Quaternion`, `Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `ObjLoader`) e montagem do cenário temático final **`FinalScene` (`M5`)**.
+> **Status atual:** **Frentes do Membro A (`M1`–`M3`), Membro B (`M1`–`M3`) e Membro C (`M1`–`M4`) integradas na `main`** (álgebra `Mat4`/`Quaternion`, todas as 6 transformações em `Transform`, primitivas `Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`, iluminação com 4 fontes, sombras, materiais, texturas UV, `Renderer` OpenMP + SSAA, `Camera` Perspectiva/Ortográfica/Oblíqua + `projectPoint`, presets de 1/2/3+ pontos de fuga, `Picker`, CLI completo e GUI interativa em Dear ImGui com pivô arbitrário, alvo da `SpotLight` e overlays de Origem/Luzes/Pivô).  
+> **Pendências:** definição e montagem do cenário temático final **`FinalScene` (`M5`)** e modelos `.obj` finais em `assets/models/`.
 
 ---
 
 ## Equipe
 
-- **Pedro Henrique Teixeira Tavares**
+- **Pedro Henrique Teixeira Tavares** *(Membro C — Câmera, Projeções, Picking, CLI, GUI & CMake)*
 - **Misael Lemos Monteiro** *(Membro B — Cena, Luzes, Materiais, Texturas & Render)*
-- **Vinicius Viana Lima**
+- **Vinicius Viana Lima** *(Membro A — Matemática, Transformações, Geometria 3D & ObjLoader)*
 
 *(A divisão de módulos em 3 frentes paralelas — Membro A, Membro B e Membro C — está detalhada em [`PLANO.md`](./PLANO.md) e [`CONTRIBUTING.md`](./CONTRIBUTING.md).)*
 
@@ -81,14 +81,14 @@ cg-raycaster/
 ├── external/
 │   └── stb/                    # Onde colocar stb_image.h / stb_image_write.h para PNG/JPG (opcional)
 ├── include/cg/
-│   ├── math/                   # MathUtils.h, Vec2.h, Vec3.h, Mat4.h, AABB.h
+│   ├── math/                   # MathUtils.h, Vec2.h, Vec3.h, Mat4.h, Quaternion.h, AABB.h
 │   ├── transform/              # Transform.h
-│   ├── geometry/               # Ray.h, HitRecord.h, Object3D.h, CompositeObject.h
+│   ├── geometry/               # Ray.h, HitRecord.h, Object3D.h, CompositeObject.h, Sphere.h, Cylinder.h, Cone.h, BoundedPlane.h, Triangle.h, Mesh.h, MeshBuilder.h
 │   ├── scene/                  # Texture.h, Material.h, Light.h, PointLight.h, SpotLight.h, DirectionalLight.h, Scene.h, TestScenes.h
 │   ├── camera/                 # Camera.h, CameraPresets.h
 │   ├── render/                 # ImageBuffer.h, PhongShader.h, Renderer.h
 │   ├── picking/                # Picker.h
-│   ├── io/                     # ImageTexture.h, ImageWriter.h
+│   ├── io/                     # ImageTexture.h, ImageWriter.h, ObjLoader.h
 │   └── ui/                     # GuiApp.h
 ├── src/                        # Implementações correspondentes (.cpp)
 ├── apps/
@@ -96,8 +96,10 @@ cg-raycaster/
 │   └── main_gui.cpp            # Executável da interface gráfica interativa
 ├── tests/
 │   ├── test_vec3.cpp           # Testes de tipos algébricos, Ray, AABB e Camera
+│   ├── test_math.cpp           # Testes de Mat4, Quaternion, Transform, AABB e pivô de Object3D
+│   ├── test_intersections.cpp  # Testes de primitivas, MeshBuilder, CompositeObject e ObjLoader
 │   ├── test_octant_validation.cpp # Testes de 1º octante, 4 luzes, Phong, sombras, texturas e render
-│   └── test_camera_picker.cpp  # Testes de projeções, 6-DOF, presets 1/2/3 PF e Picker
+│   └── test_camera_picker.cpp  # Testes de projeções, 6-DOF, presets 1/2/3 PF, projectPoint e Picker
 ├── build/                      # Ignorado pelo Git (artefatos de compilação)
 └── output/                     # Ignorado pelo Git (imagens .ppm / .png geradas)
 ```
@@ -109,11 +111,11 @@ cg-raycaster/
 | Categoria | Requisito | Valor | Frente | Status Atual |
 | :--- | :--- | :---: | :---: | :--- |
 | **Cenário** | 1º octante ($x,y,z > 0$) com `validateFirstOctant()` | Obrigatório | A + B | **Implementado e testado** (`Scene.cpp`, `test_octant_validation`) |
-| **Cenário** | Coerência temática (`FinalScene`) | Obrigatório | Equipe | Em aberto para `M5` (*TBD*) |
-| **Objetos** | Esfera, Cilindro, Cone, Malha (`.obj` + procedural) | Obrigatório | Membro A | Primitivas temporárias em `TestScenes.cpp`; oficiais pendentes |
+| **Cenário** | Coerência temática (`FinalScene`) | Obrigatório | Equipe | Em planejamento para `M5` (*TBD*) |
+| **Objetos** | Esfera, Cilindro, Cone, Malha (`.obj` + procedural) | Obrigatório | Membro A | **Implementado e testado** (`Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`); integração na `FinalScene` pendente (`M5`) |
 | **Materiais / Textura** | $\ge 4$ materiais distintos e $\ge 1$ textura UV | Obrigatório | Membro B | **Implementado** (`MaterialLibrary` com 5 materiais + `ImageTexture`/`Checker`) |
-| **Transformações** | Translação, Rotação X/Y/Z, Eixo arbitrário (Quatérnios), Escala | Obrigatório | Membro A | Contratos prontos; fábricas em `Transform.cpp` pendentes |
-| **Transformações** | Cisalhamento (+0,5) e Espelho em plano arbitrário (+0,5) | Bônus (+1,0) | Membro A | Contratos prontos; fábricas em `Transform.cpp` pendentes |
+| **Transformações** | Translação, Rotação X/Y/Z, Eixo arbitrário (Quatérnios), Escala | Obrigatório | Membro A | **Implementado e testado** (`Transform.cpp`, `Quaternion.h`, `test_math`) |
+| **Transformações** | Cisalhamento (+0,5) e Espelho em plano arbitrário (+0,5) | Bônus (+1,0) | Membro A | **Implementado e testado** (`Transform::shear`, `Transform::mirror` com Householder afim) |
 | **Iluminação** | Ambiente e Pontual | Obrigatório | Membro B | **Implementado e testado** (`PointLight`, `PhongShader`) |
 | **Iluminação** | Spot (+1,0) e Direcional (+0,5) | Bônus (+1,5) | Membro B | **Implementado e testado** (`SpotLight`, `DirectionalLight`) |
 | **Câmera** | `Eye`, `At`, `Up point`, distância focal $d$, janela `xmin..ymax` | Obrigatório | Membro C | **Implementado e testado** (`Camera.cpp`) |
@@ -169,7 +171,7 @@ ctest --test-dir build -C Release --output-on-failure
 - **Clique esquerdo** na imagem: executa `Pick`, desenha a mira amarela e abre os dados do objeto na aba `Objeto / Pick`.
 - **`W / A / S / D` + `Q / E`**: move a câmera (frente/trás, esquerda/direita, baixo/cima).
 - **Setas ou arrastar com botão direito**: gira a câmera (`yaw` / `pitch`); **`Z / X`**: `roll`.
-- **Abas `Cena`, `Camera`, `Objeto / Pick`, `Luzes`**: troca de cena, resolução (`500×500` a `1000×800`), SSAA `2×2`, edição numérica de `Eye`/`At`/`Up point`, janela, zoom, projeções/presets (1/2/3+ PF, Ortográfica, Cavalier, Cabinet), edição de cor/material e controle ao vivo de todas as luzes.
+- **Abas `Cena`, `Camera`, `Objeto / Pick`, `Luzes`**: troca de cena, resolução (`500×500` a `1000×800`), SSAA `2×2`, toggles de guias visuais no viewport (Origem `(0,0,0)` + eixos XYZ + mini-bússola, posição/direção/cone das luzes e pivô), edição numérica de `Eye`/`At`/`Up point`, janela, zoom, projeções/presets (1/2/3+ PF, Ortográfica, Cavalier, Cabinet), seletor de **pivô arbitrário** (`Pivo (x,y,z)` + atalhos `Centro`, `Base minY`, `Topo maxY`, `Esq/Dir/Tras/Frente`, `Ponto do Pick`, `Origem`), transformações ao vivo, edição de cor/material e controle de todas as luzes incluindo campo `Alvo (x,y,z)` + `Apontar para Alvo`/`Pick` na `SpotLight`.
 
 #### 4. Executar o CLI e Gerar Todos os Renders de Demonstração
 ```cmd
@@ -222,8 +224,8 @@ ctest --test-dir build --output-on-failure
 - [x] **`M0` — Setup & Contrato Congelado:** CMake, OpenMP, tipos algébricos, contratos `.h`, `Camera` perspectiva, `ImageWriter` PPM e `test_vec3`.
 - [x] **`M1`–`M3` (Frente B — Misael):** `PointLight`, `SpotLight`, `DirectionalLight`, `PhongShader`, sombras, `Renderer` OpenMP + SSAA, materiais, `CheckerTexture`, `ImageTexture`, `TestScenes` e `test_octant_validation`.
 - [x] **`M1`–`M4` (Frente C — Câmera, Picking, CLI & GUI):** `Camera` Ortográfica/Oblíqua/6-DOF, `CameraPresets` (1/2/3+ PF), `Picker`, `main_cli`, `test_camera_picker` e `GuiApp` em Dear ImGui.
-- [ ] **`M1`–`M3` (Frente A):** `Mat4::inverse`, `Transform` (translação, rotação X/Y/Z, `Quaternion`, escala, `shear`, `mirror`), `Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `ObjLoader`.
-- [ ] **`M5` — Cenário Temático Final (*TBD*) & Polimento:** definição do tema, montagem de `FinalScene` no 1º octante, recalibração final e render de entrega com SSAA $2\times 2$.
+- [x] **`M1`–`M3` (Frente A):** `Mat4::inverse`, `Transform` (translação, rotação X/Y/Z, `Quaternion`, escala, `shear`, `mirror`), `Object3D` (`PivotAnchor`), `Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`, `test_math` e `test_intersections`.
+- [ ] **`M5` — Cenário Temático Final (*TBD*) & Polimento:** definição do tema, montagem de `FinalScene` no 1º octante, modelos `.obj` em `assets/models/`, recalibração final e render de entrega com SSAA $2\times 2$.
 
 ---
 

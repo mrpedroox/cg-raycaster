@@ -32,10 +32,10 @@ A frente do **Membro C** é responsável por toda a camada de **Câmera, Projeç
 
 ### 1.2. Evidências de Validação Obtidas
 
-- **Compilação limpa (MSVC 19.51 `/W4`, C++17, OpenMP 2.0):** `cg_core`, `raycaster_cli`, `raycaster_gui` e os 3 executáveis de teste compilaram sem erros.
-- **Testes automatizados (`ctest --test-dir build -C Debug --output-on-failure`):** **3/3 passaram** (`test_vec3`, `test_octant_validation` e `test_camera_picker`).
-- **Execução CLI (`raycaster_cli.exe --render-all-demos`):** validação do 1º octante aprovada nas duas cenas (`PrimitivesAndTexture` e `CalibrationBox`), **9 renders `800×600` gerados** (`m2_primitives_default.ppm`, `m2_zoom_in.ppm`, `m2_zoom_out.ppm`, `m3_fuga_1p.ppm`, `m3_fuga_2p.ppm`, `m3_fuga_3p.ppm`, `m3_ortografica.ppm`, `m3_obliqua_cavalier.ppm`, `m3_obliqua_cabinet.ppm`) e logs de `Pick` validados.
-- **Execução GUI (`raycaster_gui.exe` em `Release`):** janela aberta e validada visualmente renderizando em **~19 ms** por frame final (CPU + OpenMP) com `[OK] 1o Octante` e mira de `Pick` precisa sobre o objeto clicado.
+- **Compilação limpa (MSVC 19.51 `/W4`, C++17, OpenMP 2.0):** `cg_core`, `raycaster_cli`, `raycaster_gui` e os 5 executáveis de teste compilaram sem erros em `Release`.
+- **Testes automatizados (`ctest --test-dir build -C Release --output-on-failure`):** **5/5 passaram (`100% tests passed`)** (`test_vec3`, `test_math`, `test_intersections`, `test_octant_validation` e `test_camera_picker`, incluindo `testProjectPointRoundTrip`).
+- **Execução CLI (`raycaster_cli.exe --pick 400 300 --out output/verify_cli.ppm`):** validação `[OK][1o Octante]` aprovada, `Pick` sobre `Sphere_Gold_Metal` validado e imagem `800×600` gerada em **84 ms**. *(Na bateria anterior `--render-all-demos`, os 9 renders `800×600` em `output/*.ppm` também foram validados.)*
+- **Execução GUI (`raycaster_gui.exe` em `Release`):** janela aberta e validada visualmente em execução anterior (~19 ms por frame final em CPU + OpenMP) e recompilada em `Release` com os novos seletores de pivô arbitrário, alvo da `SpotLight` e guias visuais (Origem/Luzes/Pivô) sobre o viewport.
 
 ---
 
@@ -90,6 +90,7 @@ Responsáveis pelo modelo matemático da câmera virtual, sistema de coordenadas
     - Direção paralela inclinada por fator $L$ e ângulo $\alpha$:
       $$\mathbf{d} = \text{normalize}\big(-\mathbf{k}_c - (L\cos\alpha)\mathbf{i}_c - (L\sin\alpha)\mathbf{j}_c\big)$$
     - **Cavalier:** $L = 1.0$ (profundidade sem encurtamento); **Cabinet:** $L = 0.5$ (profundidade reduzida pela metade); quando $L = 0$, degenera exatamente para Ortográfica.
+- **`Camera::projectPoint` (projeção 3D $\rightarrow$ 2D):** implementa a inversa exata de `generateRay` para os três modos (`Perspective`, `Orthographic` e `Oblique`), retornando `false` quando o ponto está atrás do plano da câmera ($z_{\text{front}} \le 10^{-4}$). É usada pelo `GuiApp` para desenhar os guias visuais de origem `(0,0,0)`, luzes e pivô diretamente sobre o viewport.
 - **Navegação 6-DOF (`moveLocal`, `pitch`, `yaw`, `roll`):**
   - `moveLocal(dRight, dUp, dForward)` desloca `m_eye`, `m_at` e `m_upPoint` juntos na base local $(\mathbf{i}_c, \mathbf{j}_c, -\mathbf{k}_c)$.
   - `pitch`, `yaw` e `roll` usam a **fórmula de rotação de Rodrigues** (`rotateAroundAxis`) em torno de $\mathbf{i}_c$, $\mathbf{j}_c$ e $-\mathbf{k}_c$, re-ortonormalizam os eixos com produto vetorial para evitar erro acumulado e mantêm `m_at` e `m_upPoint` coerentes.
@@ -147,35 +148,41 @@ Suíte unitária executada pelo **CTest** cobrindo integralmente o módulo do Me
 4. **`testSixDofNavigation`:** testa `moveLocal` e rotações acumuladas (`4 × 90°`) em `yaw`, `pitch` e `roll`, verificando ortonormalidade e retorno exato à base inicial.
 5. **`testCameraPresetsVanishingPointsAndOctant`:** garante que todos os presets posicionam a câmera estritamente no 1º octante e satisfazem as propriedades geométricas de $\mathbf{k}_c$ para 1, 2 e 3+ pontos de fuga.
 6. **`testPicker`:** confirma acerto na esfera dourada central (com `point` no 1º octante e ponteiros não-nulos), fundo retornando `hit == false` e coordenadas fora da imagem retornando `hit == false`.
+7. **`testProjectPointRoundTrip`:** valida a ida-e-volta (`projectPoint` $\rightarrow$ `generateRay`) nas projeções Perspectiva, Ortográfica e Oblíqua, além da rejeição de pontos atrás da câmera.
 
 ---
 
 ### 3.6. `include/cg/ui/GuiApp.h`, `src/ui/GuiApp.cpp` e `apps/main_gui.cpp`
 Interface gráfica interativa (**GLFW + OpenGL3 + Dear ImGui**) projetada especificamente para demonstrar **todos os requisitos da arguição ao vivo sem precisar editar nem recompilar código**:
 
-- **Viewport + Preview Adaptativo + Pick Visual (`drawViewportPanel`):**
+- **Viewport + Preview Adaptativo + Pick Visual + Overlays 3D (`drawViewportPanel`):**
   - Converte `ImageBuffer::toRGBA8()` e atualiza a textura OpenGL (`glTexImage2D` / `glTexSubImage2D`).
   - Mantém a proporção da imagem dentro da janela mesmo ao redimensionar.
   - Durante navegação contínua ou sliders (`interactiveMove = true`), renderiza preview rápido em `240px` de largura (`spp = 1`); após **150 ms** ocioso, refina automaticamente para a resolução final configurada (`500×500`, `640×480`, `800×600` ou `1000×800`, com ou sem SSAA `2×2`).
   - **Clique esquerdo** converte a posição do mouse relativa ao retângulo exato de `ImGui::Image` (`GetItemRectMin`/`Max`), chama `Picker::pick`, seleciona o objeto e desenha uma **mira amarela** no ponto clicado.
+  - **Guias Visuais no Viewport (`ImDrawList` via `Camera::projectPoint` com clipping frontal):**
+    - **Origem `(0,0,0)` e Eixos XYZ:** desenha setas RGB em `(0,0,0)` (`+X`, `+Y`, `+Z`) com rótulo `O(0,0,0)` + **mini-bússola** fixa no canto inferior esquerdo;
+    - **Luzes:** mostra posição de `PointLight` (`Pt`), posição + seta de direção + 4 arestas do cone de abertura externa de `SpotLight` (`Spot`) e seta de propagação de `DirectionalLight` (`Dir`);
+    - **Pivô ativo:** marcador losango magenta (`Pivo`) na coordenada atual de rotação/escala/cisalhamento.
   - **Navegação 6-DOF fluida (`handleKeyboardNavigation` + arrasto direito):** `W/S` (frente/trás), `A/D` (esquerda/direita), `Q/E` (baixo/cima), setas ou botão direito do mouse (`yaw`/`pitch`), `Z/X` (`roll`), bloqueada automaticamente quando algum campo numérico está sendo digitado (`WantTextInput`).
 - **Painel Esquerdo com 4 Abas:**
   1. **Barra Superior fixa:** badge `[OK] 1o Octante (x, y, z > 0)` (ou alerta com tooltip detalhado se algum objeto sair do 1º octante) + tempo de render em `ms`.
-  2. **Aba `Cena`:** alterna entre cenas de teste, presets de resolução (`500×500` a `1000×800`), SSAA `2×2`, liga/desliga sombras e exporta `output/gui_export.ppm`.
+  2. **Aba `Cena`:** alterna entre cenas de teste, presets de resolução (`500×500` a `1000×800`), SSAA `2×2`, liga/desliga sombras, exporta `output/gui_export.ppm` e controla os toggles dos overlays (`Mostrar Origem (0,0,0) e Eixos XYZ`, `Mostrar Posicao e Direcao das Luzes`, `Mostrar Pivo de Transformacao`).
   3. **Aba `Camera`:** edição direta de `Eye`, `At`, `Up point`, distância focal `d`, janela `xmin..ymax`, `Zoom In/Out`, seletor de projeção (`Perspectiva`, `Ortográfica`, `Oblíqua` com fator `L` e ângulo) e botões de 1 clique para os presets de pontos de fuga e projeções.
   4. **Aba `Objeto / Pick`:**
      - Inspeção do último `Pick` (`rootObject`, `object`, `material`, ponto no mundo, normal, `t`, `UV`) + `AABB Min/Max/Centro` do objeto selecionado.
-     - **Transformações ao vivo** (protegidas por `try/catch` enquanto `Transform.cpp` do Membro A ainda estiver em stub):
+     - **Seletor de Pivô de Transformação (`Pivo (x,y,z)`):** campo numérico livre + toggle `Seguir centro AABB automaticamente` + atalhos de 1 clique calculados pela `worldBounds()` real do objeto (`Centro`, `Base minY`, `Topo maxY`, `Esq minX`, `Dir maxX`, `Tras minZ`, `Frente maxZ`, `Ponto do Pick` e `Origem (0,0,0)`), além de botões `[Copiar Pivo -> Eixo P0]` e `[Copiar Pivo -> Plano P0]`.
+     - **Transformações ao vivo** (usando o pivô escolhido):
        - **Mover para coordenada exata `(x, y, z)`**;
        - **Translação relativa `(dx, dy, dz)`**;
-       - **Rotação X/Y/Z** (em torno do centro ou origem);
-       - **Rotação em eixo arbitrário** (`P0`, direção e ângulo);
-       - **Escala `(sx, sy, sz)`**;
-       - **Cisalhamento** (`shXY..shZY`);
-       - **Espelho em plano arbitrário** (`planePoint`, `planeNormal`), permitindo mover o objeto espelhado livremente depois;
+       - **Rotação X/Y/Z** em torno do `Pivo (x,y,z)` (`T(p) * R * T(-p)`);
+       - **Rotação em eixo arbitrário** (`P0`, direção e ângulo via `Quaternion`);
+       - **Escala `(sx, sy, sz)`** em torno do `Pivo (x,y,z)` (`Transform::scaleAround`);
+       - **Cisalhamento** (`shXY..shZY`) em torno do `Pivo (x,y,z)` (`Transform::shear`);
+       - **Espelho em plano arbitrário** (`planePoint`, `planeNormal` via Householder afim), permitindo mover o objeto espelhado livremente depois;
        - **Resetar Transformação**.
      - **Editor de Cor e Material ao vivo:** clona o material e aplica via `Object3D::setMaterial(...)` alterando `Ka`, `Kd` (cor difusa), `Ks` (especular), `Shininess` e toggle para ativar/desativar textura original.
-  5. **Aba `Luzes`:** color picker para `AmbientLight` e `BackgroundColor`, além de controles individuais para cada `PointLight`, `SpotLight` e `DirectionalLight` (ativar/desativar, intensidade/cor, posição, direção e ângulos `Inner`/`Outer` do Spot).
+  5. **Aba `Luzes`:** color picker para `AmbientLight` e `BackgroundColor`, além de controles individuais para cada `PointLight`, `SpotLight` e `DirectionalLight` (ativar/desativar, intensidade/cor, posição, direção, ângulos `Inner`/`Outer` do Spot e campo `Alvo (x,y,z)` com botões `Apontar para Alvo` e `Apontar para Pick` chamando `SpotLight::setTarget`).
 
 ---
 
@@ -190,11 +197,11 @@ Interface gráfica interativa (**GLFW + OpenGL3 + Dear ImGui**) projetada especi
 
 ### 3.8. `CMakeLists.txt` e `LOG.md`
 - **`CMakeLists.txt`:**
-  - Adicionados `src/camera/CameraPresets.cpp` e `src/picking/Picker.cpp` em ordem alfabética em `CG_CORE_SOURCES`.
+  - Adicionados `src/camera/CameraPresets.cpp`, `src/picking/Picker.cpp`, `src/geometry/Sphere.cpp` e `src/geometry/Triangle.cpp` em ordem alfabética em `CG_CORE_SOURCES` (além da ordenação alfabética de `src/geometry/BoundedPlane.cpp`).
   - Registrado o teste `test_camera_picker` no CTest.
   - Implementado o bloco `if(CG_BUILD_GUI)`: baixa **GLFW 3.4** e **Dear ImGui v1.91.5** via `FetchContent`, compila `imgui_lib` e gera o executável `raycaster_gui` linkado a `cg_core`, `imgui_lib`, `glfw` e `OpenGL::GL`.
 - **`LOG.md`:**
-  - Adicionada a **Seção 7** registrando todas as entregas do Membro C (`M1`–`M4`).
+  - Adicionadas a **Seção 7** (entregas iniciais do Membro C `M1`–`M4`) e a **Seção 8** (integração da Frente A, correções de build, `Camera::projectPoint` e blindagem da GUI para arguição).
 
 ---
 
@@ -204,20 +211,21 @@ Baseado nos relatos de apresentações anteriores (`transcricoes.md`), siga esta
 
 ### 4.1. Demonstração Inicial (~2 min)
 1. Abra `.\build\Release\raycaster_gui.exe` (em `Release` o render leva ~19 ms!).
-2. Mostre no topo o badge **`[OK] 1o Octante (x, y, z > 0)`** e explique que todo objeto é validado em runtime por `Scene::validateFirstOctant()`.
+2. Mostre no topo o badge **`[OK] 1o Octante (x, y, z > 0)`**, os **eixos da origem `O(0,0,0)`** (`+X`, `+Y`, `+Z`) no viewport (evitando confundir o canto do piso com a origem) e explique que todo objeto é validado em runtime por `Scene::validateFirstOctant()`.
 3. Mostre os materiais e texturas na cena inicial e clique com o botão esquerdo sobre os objetos mostrando o **`Pick`** (mira amarela + painel exibindo grupo, primitiva, material, normal e ponto no mundo).
 
-### 4.2. Demonstração dos Requisitos de Câmera, Projeções e Luzes (~3 min)
+### 4.2. Demonstração dos Requisitos de Câmera, Projeções, Transformações e Luzes (~3 min)
 1. **Aba `Camera`:**
    - Mostre o movimento fluido com `WASD/QE` + arrasto com botão direito (preview rápido $\rightarrow$ refino automático).
    - Clique em **Zoom In / Zoom Out** e mostre os valores `xmin..ymax` mudando em torno do centro.
    - Altere `Eye`, `At` ou `Up point` numericamente e clique em `Aplicar LookAt`.
    - Mostre os presets de **1 Ponto de Fuga**, **2 Pontos de Fuga**, **3+ Pontos de Fuga** (na cena `Caixa de Calibracao`), **Ortográfica**, **Cavalier** (`L=1.0`) e **Cabinet** (`L=0.5`).
 2. **Aba `Luzes`:**
-   - Troque para `Caixa de Calibracao (Spot + Dir)` na aba `Cena`.
-   - Mude intensidade, posição da `PointLight`, direção/ângulos da `SpotLight`, direção da `DirectionalLight` e cor da `Luz Ambiente` ao vivo.
+   - Troque para `Caixa de Calibracao (Spot + Dir)` na aba `Cena` e deixe os guias visuais de luzes ativos no viewport (setas + cone da `SpotLight`).
+   - Mude intensidade, posição da `PointLight`, direção/ângulos `Inner`/`Outer` da `SpotLight`, use `Alvo (x,y,z)` + **`Apontar para Alvo`** / **`Apontar para Pick`**, ajuste a `DirectionalLight` e a `Luz Ambiente` ao vivo.
 3. **Aba `Objeto / Pick`:**
-   - Troque a cor difusa (`Kd`), brilho (`Shininess`) e desmarque a textura ao vivo.
+   - Demonstre o **Pivô de Transformação** usando os atalhos **`Base minY`** (para escalar ou cisalhar em Y sem atravessar o chão), **`Esq minX`** / **`Dir maxX`** (para esticar apenas para um lado), **`Ponto do Pick`** (para rotacionar pela quina/ponta clicada) e coordenada digitada manualmente em `Pivo (x,y,z)`.
+   - Demonstre translação (`Mover para Coordenada` / `Delta`), rotação X/Y/Z, rotação em eixo arbitrário (`Quaternion`), escala, cisalhamento, espelho em plano arbitrário (e mover o objeto espelhado depois) e troca de cor/material (`Kd`, `Shininess`, textura).
 
 ### 4.3. Respostas Prontas para Perguntas Conceituais Frequentes
 - **"Como o render ficou tão rápido quando vocês mexem a câmera?"**
@@ -231,7 +239,7 @@ Baseado nos relatos de apresentações anteriores (`transcricoes.md`), siga esta
 - **"Como vocês determinam 1, 2 e 3 pontos de fuga?"**
   - Pela direção do plano de projeção $\mathbf{k}_c = \text{normalize}(E - A)$: se $\mathbf{k}_c$ é paralelo a um eixo ($k_x = k_y = 0$), apenas o eixo $Z$ tem ponto de fuga (**1 PF**); se $E_y = A_y$ ($k_y = 0$), verticais permanecem paralelas e $X, Z$ convergem (**2 PF**); se $k_x, k_y, k_z \neq 0$, os três eixos convergem (**3+ PF**).
 - **"E as transformações / cilindro / cone / malha / cena final?"**
-  - *(Se perguntarem antes da entrega do Membro A):* a interface da GUI e toda a arquitetura `Transform` + `Object3D::intersect` (transformação inversa do raio sem normalizar a direção) já estão prontas e conectadas; os arquivos das primitivas (`Sphere`, `Cylinder`, `Cone`, `Mesh`, `ObjLoader`) e as matrizes de `Transform.cpp` estão na frente do Membro A, e a cena temática final (`FinalScene`) entra no marco `M5`.
+  - As transformações (`Mat4::inverse`, `Quaternion`, `Transform.cpp` com translação, rotação X/Y/Z, eixo arbitrário, escala, cisalhamento em torno de pivô e espelho por Householder afim) e todas as primitivas (`Sphere`, `Cylinder`, `Cone`, `BoundedPlane`, `Triangle`, `Mesh`, `MeshBuilder`, `ObjLoader`) já estão implementadas no `cg_core`, conectadas à GUI (com seletor de pivô arbitrário) e validadas por testes unitários. A montagem da cena temática final (`FinalScene`, marco `M5`) segue em planejamento pela equipe.
 
 ---
 

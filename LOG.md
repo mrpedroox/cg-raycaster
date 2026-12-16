@@ -1,7 +1,7 @@
 # Log de Desenvolvimento — `cg-raycaster`
 
-> **Versão atual:** `v0.1.0-m0` (Marco M0 concluído e validado)  
-> **Data:** 2026-12-11  
+> **Versão atual:** `v0.4.1-m4` (Frentes A, B e C integradas na `main`; apenas `FinalScene` / `M5` em planejamento)  
+> **Data:** 2026-12-16  
 > **Stack:** C++17 · CMake 3.16+ · OpenMP · Precisão `double` (64 bits) · Arquitetura *Engine-First* (cenário temático em aberto / TBD)
 
 Este documento registra cronologicamente tudo o que foi planejado, implementado e validado no repositório, além de catalogar detalhadamente o papel de **cada arquivo** criado até o momento.
@@ -220,3 +220,36 @@ flowchart LR
 - **Interface Gráfica Interativa (`5.2` — Bônus +0.5~1.0):**
   - `include/cg/geometry/Object3D.h`: adicionado `Object3D::setMaterial(...)` (adição retrocompatível de 1 linha para edição ao vivo de cor/material na GUI).
   - `include/cg/ui/GuiApp.h`, `src/ui/GuiApp.cpp` e `apps/main_gui.cpp`: aplicação GLFW + OpenGL3 + Dear ImGui habilitada via `-DCG_BUILD_GUI=ON` no `CMakeLists.txt` (`FetchContent`), com preview adaptativo rápido + refinamento automático, navegação 6-DOF fluida (`WASD/QE`, setas/mouse direito, `Z/X`), clique-para-`Pick` exato no viewport com marcador visual, edição ao vivo de câmera/projeções/presets, edição de todas as luzes (`Ambient`, `Point`, `Spot`, `Directional`), edição de cor/material e painel completo de transformações ao vivo (incluindo mover para coordenada exata e espelho em plano arbitrário).
+
+---
+
+## 8. Integração da Frente A (`M1`–`M3`), Correções de Build e Blindagem da GUI (`M4+`)
+
+### 8.1. Resumo das Entregas Integradas da Frente A — Vinicius (PRs #3–#6)
+- **Álgebra e Quatérnios (`math/`):**
+  - `src/math/Mat4.cpp`: implementação de `determinant()` e `inverse()` 4×4 analítica com checagem de singularidade.
+  - `include/cg/math/Quaternion.h`: implementação *header-only* de quatérnios de Hamilton (`fromAxisAngle`, produto de Hamilton, `conjugate`, `inverse`, `rotate`, `rotatePoint`, `toMat4` e `slerp`).
+- **Transformações e Pivôs (`transform/`, `geometry/Object3D.*`):**
+  - `src/transform/Transform.cpp`: implementação completa de `translate`, `rotateX`, `rotateY`, `rotateZ`, `rotateArbitraryAxis` (via `Quaternion`), `scale`, `scaleAround`, `shear` em torno de `pivot` (`T(pivot) * Shear * T(-pivot)`) e `mirror` em plano arbitrário via reflexão de Householder afim.
+  - `include/cg/geometry/Object3D.h` e `src/geometry/Object3D.cpp`: suporte a `PivotAnchor` e métodos auxiliares de aplicação em torno de pivô (`applyWorldTransformAround`, `applyLocalScaleAround`).
+- **Primitivas, Malhas e Loader `.obj` (`geometry/`, `io/`):**
+  - `Sphere` (completa e semiesfera), `Cylinder` (maciço, aberto e oco com espessura + tampas), `Cone` (completo e tronco de cone + tampas), `BoundedPlane` (retângulo e disco/anel), `Triangle` (Möller–Trumbore), `Mesh`, `MeshBuilder` (`addBox`, `addPyramid`, `addWedge`, `addPrism`) e `ObjLoader` (triangulação *fan*, índices negativos, normalização e cálculo de normais suaves).
+- **Testes Unitários da Frente A:**
+  - `tests/test_math.cpp` e `tests/test_intersections.cpp` adicionados ao CTest.
+
+### 8.2. Correções de Build, Projeção 3D→2D e Blindagem da GUI — Frente C (2026-12-16)
+- **Build e higiene do repositório:**
+  - `CMakeLists.txt`: adicionados `src/geometry/Sphere.cpp` e `src/geometry/Triangle.cpp` em `CG_CORE_SOURCES` (corrigindo erro `LNK2019` em `test_intersections`) e reordenado `src/geometry/BoundedPlane.cpp` em ordem alfabética.
+  - `.gitignore`: adicionado `imgui.ini` para manter `git status` limpo após executar a GUI.
+- **Projeção 3D $\rightarrow$ 2D na `Camera` (`Camera::projectPoint`):**
+  - `include/cg/camera/Camera.h` e `src/camera/Camera.cpp`: implementação da projeção inversa exata de `generateRay` para os modos `Perspective`, `Orthographic` e `Oblique`, retornando `false` quando o ponto está atrás do plano da câmera ($z_{\text{front}} \le 10^{-4}$).
+  - `tests/test_camera_picker.cpp`: adicionado `testProjectPointRoundTrip()` validando ida-e-volta nas 3 projeções e rejeição de pontos atrás da câmera.
+- **Blindagem da Interface Gráfica (`include/cg/ui/GuiApp.h` e `src/ui/GuiApp.cpp`):**
+  - **Seletor de Pivô Arbitrário (`Objeto / Pick`):** substituído o antigo checkbox binário por `InputFloat3("Pivo (x,y,z)")` + toggle `Seguir centro AABB automaticamente` + botões rápidos baseados em `worldBounds()` (`Centro`, `Base minY`, `Topo maxY`, `Esq minX`, `Dir maxX`, `Tras minZ`, `Frente maxZ`, `Ponto do Pick`, `Origem (0,0,0)`), além de atalhos `[Copiar Pivo -> Eixo P0]` e `[Copiar Pivo -> Plano P0]`. Aplicado em Rotação X/Y/Z, `scaleAround` e `shear`.
+  - **Alvo Direto na `SpotLight` (`Luzes`):** adicionados `InputFloat3("Alvo (x,y,z)")` e botões `Apontar para Alvo` e `Apontar para Pick` chamando `SpotLight::setTarget(...)`, mantendo sincronia com `Direcao`.
+  - **Guias Visuais no Viewport (`ImDrawList` + toggles na aba `Cena`):** renderização em overlay 2D (com clipping frontal contra o plano da câmera) para **Origem `O(0,0,0)` + eixos `+X/+Y/+Z` + mini-bússola**, **Luzes** (`Pt`, `Spot` com seta de direção e 4 arestas do cone externo, `Dir` com seta de propagação) e **Pivô ativo** (`Pivo`).
+- **Pendência Planejada:** definição do tema e montagem da cena temática final **`FinalScene` (`M5`)** (e modelos `.obj` finais em `assets/models/`) mantidas em aberto para decisão conjunta da equipe.
+- **Evidências de Validação (`Release` MSVC + CTest):**
+  - `cmake --build build --config Release` compilou `cg_core`, `raycaster_cli`, `raycaster_gui` e os 5 executáveis de teste sem erros.
+  - `ctest --test-dir build -C Release --output-on-failure`: **5/5 testes passaram (`100% tests passed`)** — `test_vec3`, `test_math`, `test_intersections`, `test_octant_validation` e `test_camera_picker`.
+  - `raycaster_cli.exe --pick 400 300 --out output/verify_cli.ppm`: `[OK][1o Octante]` e render `800x600` concluído em `84 ms`.
