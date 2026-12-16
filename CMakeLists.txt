@@ -17,8 +17,12 @@ find_package(OpenMP)
 # ==============================================================================
 set(CG_CORE_SOURCES
     src/camera/Camera.cpp
+    src/geometry/BoundedPlane.cpp
     src/camera/CameraPresets.cpp
     src/geometry/CompositeObject.cpp
+    src/geometry/Cone.cpp
+    src/geometry/Cylinder.cpp
+    src/geometry/Mesh.cpp
     src/geometry/Object3D.cpp
     src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
