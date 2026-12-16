@@ -23,9 +23,11 @@ set(CG_CORE_SOURCES
     src/geometry/Cone.cpp
     src/geometry/Cylinder.cpp
     src/geometry/Mesh.cpp
+    src/geometry/MeshBuilder.cpp
     src/geometry/Object3D.cpp
     src/io/ImageTexture.cpp
     src/io/ImageWriter.cpp
+    src/io/ObjLoader.cpp
     src/math/Mat4.cpp
     src/picking/Picker.cpp
     src/render/ImageBuffer.cpp

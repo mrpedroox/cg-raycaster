@@ -32,30 +32,8 @@ public:
          std::vector<UV> uvs = {},
          Transform transform = Transform::identity());
 
-    // Carrega malha a partir de arquivo Wavefront .obj
-    static Mesh loadOBJ(uint32_t id,
-                        std::string name,
-                        std::shared_ptr<const Material> material,
-                        const std::string& filePath,
-                        bool smoothNormals = true,
-                        Transform transform = Transform::identity());
-
-    // Primitivas prontas construídas como malha de triângulos (centradas na origem local)
-    static Mesh createBox(uint32_t id,
-                          std::string name,
-                          std::shared_ptr<const Material> material,
-                          double width,
-                          double height,
-                          double depth,
-                          Transform transform = Transform::identity());
-
-    static Mesh createPyramid(uint32_t id,
-                              std::string name,
-                              std::shared_ptr<const Material> material,
-                              double baseWidth,
-                              double height,
-                              double baseDepth,
-                              Transform transform = Transform::identity());
+    // Calcula normais suaves por vértice ponderadas pela área das faces
+    void computeSmoothNormals();
 
     bool intersectLocal(const Ray& localRay,
                         double tMin,
@@ -68,7 +46,6 @@ public:
     std::size_t vertexCount() const { return m_vertices.size(); }
     std::size_t triangleCount() const { return m_triangles.size(); }
 
-    // Helpers úteis na arguição para consultar coordenadas exatas no mundo
     Point3 localVertex(std::size_t index) const { return m_vertices.at(index); }
     Point3 worldVertex(std::size_t index) const { return m_transform.transformPoint(m_vertices.at(index)); }
     Point3 worldHighestPoint() const;
@@ -76,7 +53,6 @@ public:
 private:
     void computeLocalBounds();
     void generateFallbackUVs();
-    void generateSmoothVertexNormals();
 
     std::vector<Point3>          m_vertices;
     std::vector<Vec3>            m_normals;
