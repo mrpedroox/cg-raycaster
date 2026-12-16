@@ -11,22 +11,20 @@
 #include "cg/picking/Picker.h"
 #include "cg/render/ImageBuffer.h"
 #include "cg/render/Renderer.h"
+#include "cg/scene/FinalScene.h"
+#include "cg/scene/Material.h"
 #include "cg/scene/Scene.h"
-#include "cg/scene/TestScenes.h"
 
 namespace {
-
-enum class SceneChoice {
-    PrimitivesAndTexture,
-    CalibrationBox
-};
 
 void printUsage(const char* exeName) {
     std::cout
         << "Uso: " << exeName << " [opcoes]\n"
         << "Opcoes:\n"
         << "  --help                          Exibe esta ajuda\n"
-        << "  --scene <primitives|box>        Seleciona cena de calibracao (padrao: primitives)\n"
+        << "  --list-scenes                   Lista os 5 cenarios disponiveis (1o octante)\n"
+        << "  --scene <street|primitives|transforms|box|chess>\n"
+        << "                                  Seleciona cenario (padrao: street - Rua Interditada)\n"
         << "  --preset <slug>                 Preset de camera: default, zoom-in, zoom-out,\n"
         << "                                  1pf, 2pf, 3pf, ortho, cavalier, cabinet\n"
         << "  --width <W>                     Largura da imagem (padrao: 800)\n"
@@ -34,16 +32,9 @@ void printUsage(const char* exeName) {
         << "  --spp <1|2>                     Amostras SSAA por eixo (padrao: 1)\n"
         << "  --no-shadows                    Desativa shadow rays\n"
         << "  --out <caminho.ppm>             Caminho do arquivo PPM de saida (padrao: output/render_default.ppm)\n"
-        << "  --pick <px> <py>                Executa Pick no pixel (px, py) apos carregar cena/camera\n"
+        << "  --pick <px> <py>                Executa Pick no pixel (px, py)\n"
         << "  --render-mandatory              Gera renders obrigatorios (>=500x500, zoom in/out) + log de Pick\n"
-        << "  --render-all-demos              Executa --render-mandatory + bateria completa de bonus M3\n";
-}
-
-cg::Scene buildSelectedScene(SceneChoice choice, cg::Camera* outDefaultCamera) {
-    if (choice == SceneChoice::CalibrationBox) {
-        return cg::TestScenes::buildCalibrationBox(outDefaultCamera);
-    }
-    return cg::TestScenes::buildPrimitivesAndTexture(outDefaultCamera);
+        << "  --render-all-demos              Renderiza todos os 5 cenarios + bateria completa de bonus\n";
 }
 
 bool validateOctantOrReport(const cg::Scene& scene, const std::string& label) {
@@ -63,12 +54,12 @@ void printPickReport(const cg::PickResult& res, int px, int py) {
         return;
     }
 
-    const cg::HitRecord& rec = res.record;
-    const std::string rootName = rec.rootObject ? rec.rootObject->name() : "<null>";
-    const uint32_t    rootId   = rec.rootObject ? rec.rootObject->id() : 0;
-    const std::string objName  = rec.object ? rec.object->name() : "<null>";
-    const char*       objType  = rec.object ? rec.object->typeName() : "<null>";
-    const std::string matName  = rec.material ? rec.material->name : "<null>";
+    const cg::HitRecord& rec      = res.record;
+    const std::string    rootName = rec.rootObject ? rec.rootObject->name() : "<null>";
+    const uint32_t       rootId   = rec.rootObject ? rec.rootObject->id() : 0;
+    const std::string    objName  = rec.object ? rec.object->name() : "<null>";
+    const char*          objType  = rec.object ? rec.object->typeName() : "<null>";
+    const std::string    matName  = rec.material ? rec.material->name : "<null>";
 
     std::cout << std::fixed << std::setprecision(4)
               << "HIT: sim | rootObject=\"" << rootName << "\" (id=" << rootId << ")"
@@ -93,10 +84,10 @@ bool renderAndSave(const cg::Renderer& renderer,
                    const cg::Camera& camera,
                    const cg::RenderConfig& cfg,
                    const std::string& outPath) {
-    const auto t0  = std::chrono::steady_clock::now();
+    const auto t0                = std::chrono::steady_clock::now();
     const cg::ImageBuffer buffer = renderer.render(scene, camera, cfg);
-    const auto t1  = std::chrono::steady_clock::now();
-    const auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    const auto t1                = std::chrono::steady_clock::now();
+    const auto ms                = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
 
     if (!cg::ImageWriter::savePPM(outPath, buffer, true)) {
         std::cerr << "[ERRO] Falha ao salvar PPM em: " << outPath << "\n";
@@ -112,71 +103,72 @@ bool renderAndSave(const cg::Renderer& renderer,
 
 int runMandatorySuite(const cg::RenderConfig& baseCfg) {
     cg::Renderer renderer;
-    cg::Camera   defaultCam;
-    const cg::Scene scene = cg::TestScenes::buildPrimitivesAndTexture(&defaultCam);
-
-    if (!validateOctantOrReport(scene, "PrimitivesAndTexture")) {
-        return 1;
-    }
-
     cg::RenderConfig cfg = baseCfg;
-    if (cfg.width < 500) {
-        cfg.width = 500;
-    }
-    if (cfg.height < 500) {
-        cfg.height = 500;
-    }
+    if (cfg.width < 500) { cfg.width = 500; }
+    if (cfg.height < 500) { cfg.height = 500; }
 
-    if (!renderAndSave(renderer, scene, defaultCam, cfg, "output/m2_primitives_default.ppm")) {
+    cg::Camera streetCam;
+    const cg::Scene streetScene = cg::FinalScene::buildBlockedStreet(&streetCam);
+    if (!validateOctantOrReport(streetScene, "BlockedStreetFinal")) {
+        return 1;
+    }
+    if (!renderAndSave(renderer, streetScene, streetCam, cfg, "output/m5_rua_interditada_final.ppm")) {
         return 1;
     }
 
-    cg::Camera zoomInCam = defaultCam;
-    zoomInCam.zoom(1.8);
-    if (!renderAndSave(renderer, scene, zoomInCam, cfg, "output/m2_zoom_in.ppm")) {
+    cg::Camera zoomInCam = streetCam;
+    zoomInCam.zoom(1.65);
+    if (!renderAndSave(renderer, streetScene, zoomInCam, cfg, "output/m5_rua_zoom_in.ppm")) {
         return 1;
     }
 
-    cg::Camera zoomOutCam = defaultCam;
-    zoomOutCam.zoom(0.55);
-    if (!renderAndSave(renderer, scene, zoomOutCam, cfg, "output/m2_zoom_out.ppm")) {
+    cg::Camera zoomOutCam = streetCam;
+    zoomOutCam.zoom(0.60);
+    if (!renderAndSave(renderer, streetScene, zoomOutCam, cfg, "output/m5_rua_zoom_out.ppm")) {
         return 1;
     }
 
     const std::vector<std::pair<int, int>> samplePixels = {
         {cfg.width / 2, cfg.height / 2},
-        {cfg.width / 4, cfg.height / 2},
+        {cfg.width / 3, (2 * cfg.height) / 3},
         {(3 * cfg.width) / 4, cfg.height / 2},
-        {cfg.width / 2, (3 * cfg.height) / 4},
         {10, 10}
     };
     for (const auto& px : samplePixels) {
-        const cg::PickResult res = cg::Picker::pick(px.first, px.second, cfg.width, cfg.height, defaultCam, scene);
+        const cg::PickResult res = cg::Picker::pick(px.first, px.second, cfg.width, cfg.height, streetCam, streetScene);
         printPickReport(res, px.first, px.second);
     }
 
     return 0;
 }
 
-int runBonusDemosSuite(const cg::RenderConfig& baseCfg) {
+int runAllDemosSuite(const cg::RenderConfig& baseCfg) {
     if (runMandatorySuite(baseCfg) != 0) {
         return 1;
     }
 
     cg::Renderer renderer;
-    const cg::Scene boxScene = cg::TestScenes::buildCalibrationBox(nullptr);
-    if (!validateOctantOrReport(boxScene, "CalibrationBox")) {
-        return 1;
-    }
-
     cg::RenderConfig cfg = baseCfg;
-    if (cfg.width < 500) {
-        cfg.width = 500;
-    }
-    if (cfg.height < 500) {
-        cfg.height = 500;
+    if (cfg.width < 500) { cfg.width = 500; }
+    if (cfg.height < 500) { cfg.height = 500; }
+
+    // Renderiza todos os demais cenários do catálogo
+    for (const auto& desc : cg::FinalScene::catalog()) {
+        if (desc.id == cg::SceneId::BlockedStreetFinal) {
+            continue;
+        }
+        cg::Camera cam;
+        const cg::Scene s = cg::FinalScene::build(desc.id, &cam);
+        if (!validateOctantOrReport(s, desc.slug)) {
+            return 1;
+        }
+        if (!renderAndSave(renderer, s, cam, cfg, std::string("output/scene_") + desc.slug + ".ppm")) {
+            return 1;
+        }
     }
 
+    // Bateria completa de projeções e pontos de fuga sobre a Caixa de Calibração
+    const cg::Scene boxScene = cg::FinalScene::build(cg::SceneId::CalibrationStudio, nullptr);
     const struct DemoEntry {
         cg::CameraPresetId preset;
         const char*        filename;
@@ -202,7 +194,7 @@ int runBonusDemosSuite(const cg::RenderConfig& baseCfg) {
 } // namespace
 
 int main(int argc, char** argv) {
-    SceneChoice        sceneChoice     = SceneChoice::PrimitivesAndTexture;
+    cg::SceneId        sceneId         = cg::SceneId::BlockedStreetFinal;
     bool               hasPreset       = false;
     cg::CameraPresetId presetId        = cg::CameraPresetId::DefaultPerspective;
     cg::RenderConfig   cfg;
@@ -222,14 +214,16 @@ int main(int argc, char** argv) {
         if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
+        } else if (arg == "--list-scenes") {
+            for (const auto& s : cg::FinalScene::catalog()) {
+                std::cout << "  " << std::setw(12) << std::left << s.slug
+                          << " -> " << s.title << "\n     " << s.description << "\n";
+            }
+            return 0;
         } else if (arg == "--scene" && i + 1 < argc) {
             const std::string val = argv[++i];
-            if (val == "primitives") {
-                sceneChoice = SceneChoice::PrimitivesAndTexture;
-            } else if (val == "box") {
-                sceneChoice = SceneChoice::CalibrationBox;
-            } else {
-                std::cerr << "Cena desconhecida: " << val << "\n";
+            if (!cg::FinalScene::parseSlug(val, sceneId)) {
+                std::cerr << "Cena desconhecida: " << val << ". Use --list-scenes.\n";
                 return 1;
             }
         } else if (arg == "--preset" && i + 1 < argc) {
@@ -265,22 +259,19 @@ int main(int argc, char** argv) {
     }
 
     if (renderAllDemos) {
-        return runBonusDemosSuite(cfg);
+        return runAllDemosSuite(cfg);
     }
     if (renderMandatory) {
         return runMandatorySuite(cfg);
     }
 
     cg::Camera camera;
-    const cg::Scene scene = buildSelectedScene(sceneChoice, &camera);
+    const cg::Scene scene = cg::FinalScene::build(sceneId, &camera);
     if (hasPreset) {
         camera = cg::CameraPresets::make(presetId);
     }
 
-    const std::string sceneLabel = (sceneChoice == SceneChoice::CalibrationBox)
-        ? "CalibrationBox"
-        : "PrimitivesAndTexture";
-    if (!validateOctantOrReport(scene, sceneLabel)) {
+    if (!validateOctantOrReport(scene, cg::FinalScene::catalog()[static_cast<std::size_t>(sceneId)].slug)) {
         return 1;
     }
 
