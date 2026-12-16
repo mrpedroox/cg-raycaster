@@ -1,8 +1,19 @@
 #include "cg/camera/Camera.h"
 
+#include <cmath>
 #include <stdexcept>
 
 namespace cg {
+
+namespace {
+
+Vec3 rotateAroundAxis(const Vec3& v, const Vec3& unitAxis, double radians) {
+    const double c = std::cos(radians);
+    const double s = std::sin(radians);
+    return v * c + cross(unitAxis, v) * s + unitAxis * (dot(unitAxis, v) * (1.0 - c));
+}
+
+} // namespace
 
 Camera::Camera() {
     setLookAt(Point3(6.0, 5.0, 12.0), Point3(6.0, 3.0, 5.0), Point3(6.0, 6.0, 12.0));
@@ -21,10 +32,12 @@ void Camera::setLookAt(const Point3& eye, const Point3& at, const Point3& upPoin
         throw std::invalid_argument("Camera::setLookAt: (upPoint - eye) is collinear with view axis");
     }
 
-    m_eye = eye;
-    m_kc  = kc;
-    m_ic  = rawRight.normalized();
-    m_jc  = cross(m_kc, m_ic);
+    m_eye     = eye;
+    m_at      = at;
+    m_upPoint = upPoint;
+    m_kc      = kc;
+    m_ic      = rawRight.normalized();
+    m_jc      = cross(m_kc, m_ic).normalized();
 }
 
 void Camera::setLookAtWithUpVector(const Point3& eye, const Point3& at, const Vec3& upVector) {
@@ -69,23 +82,42 @@ void Camera::zoom(double factor) {
 }
 
 void Camera::moveLocal(double dRight, double dUp, double dForward) {
-    // TODO(Membro C - M3): validar integração com GUI 6-DOF
-    m_eye = m_eye + m_ic * dRight + m_jc * dUp + (-m_kc) * dForward;
+    const Vec3 delta = m_ic * dRight + m_jc * dUp + (-m_kc) * dForward;
+    m_eye            = m_eye + delta;
+    m_at             = m_at + delta;
+    m_upPoint        = m_upPoint + delta;
 }
 
-void Camera::pitch(double) {
-    // TODO(Membro C - M3): rotacionar (m_jc, m_kc) em torno de m_ic via Quaternion
-    throw std::logic_error("Camera::pitch() not implemented yet (TODO M3 - Membro C)");
+void Camera::pitch(double radians) {
+    double dist = (m_eye - m_at).length();
+    if (dist <= 1e-9) {
+        dist = 1.0;
+    }
+    m_jc      = rotateAroundAxis(m_jc, m_ic, radians).normalized();
+    m_kc      = cross(m_ic, m_jc).normalized();
+    m_jc      = cross(m_kc, m_ic).normalized();
+    m_at      = m_eye - m_kc * dist;
+    m_upPoint = m_eye + m_jc;
 }
 
-void Camera::yaw(double) {
-    // TODO(Membro C - M3): rotacionar (m_ic, m_kc) em torno de m_jc via Quaternion
-    throw std::logic_error("Camera::yaw() not implemented yet (TODO M3 - Membro C)");
+void Camera::yaw(double radians) {
+    double dist = (m_eye - m_at).length();
+    if (dist <= 1e-9) {
+        dist = 1.0;
+    }
+    m_ic      = rotateAroundAxis(m_ic, m_jc, radians).normalized();
+    m_kc      = cross(m_ic, m_jc).normalized();
+    m_ic      = cross(m_jc, m_kc).normalized();
+    m_at      = m_eye - m_kc * dist;
+    m_upPoint = m_eye + m_jc;
 }
 
-void Camera::roll(double) {
-    // TODO(Membro C - M3): rotacionar (m_ic, m_jc) em torno de -m_kc via Quaternion
-    throw std::logic_error("Camera::roll() not implemented yet (TODO M3 - Membro C)");
+void Camera::roll(double radians) {
+    const Vec3 forward = (-m_kc).normalized();
+    m_ic               = rotateAroundAxis(m_ic, forward, radians).normalized();
+    m_jc               = cross(m_kc, m_ic).normalized();
+    m_ic               = cross(m_jc, m_kc).normalized();
+    m_upPoint          = m_eye + m_jc;
 }
 
 Ray Camera::generateRay(double pixelX, double pixelY, int imageWidth, int imageHeight) const {
@@ -100,8 +132,16 @@ Ray Camera::generateRay(double pixelX, double pixelY, int imageWidth, int imageH
         return Ray(m_eye, dir);
     }
 
-    // TODO(Membro C - M3): implementar projeções Orthographic (+0.5) e Oblique (+0.5)
-    throw std::logic_error("Camera::generateRay: Orthographic/Oblique not implemented yet (TODO M3 - Membro C)");
+    const Point3 origin = m_eye + m_ic * xc + m_jc * yc;
+    if (m_projection == ProjectionType::Orthographic) {
+        return Ray(origin, -m_kc);
+    }
+
+    // ProjectionType::Oblique (Cavalier L=1.0 / Cabinet L=0.5)
+    const double sx  = m_obliqueScaleL * std::cos(m_obliqueAngleRad);
+    const double sy  = m_obliqueScaleL * std::sin(m_obliqueAngleRad);
+    const Vec3   dir = (-m_kc - m_ic * sx - m_jc * sy).normalized();
+    return Ray(origin, dir);
 }
 
 } // namespace cg
