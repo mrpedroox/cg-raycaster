@@ -30,7 +30,7 @@ void printUsage(const char* exeName) {
         << "  --height <H>                    Altura da imagem (padrao: 600)\n"
         << "  --spp <1|2>                     Amostras SSAA por eixo (padrao: 1)\n"
         << "  --no-shadows                    Desativa shadow rays\n"
-        << "  --out <caminho.ppm|.png>        Caminho do arquivo PPM ou PNG de saida (padrao: output/render_default.ppm)\n"
+        << "  --out <caminho.ppm>             Caminho do arquivo PPM de saida (padrao: output/render_default.ppm)\n"
         << "  --pick <px> <py>                Executa Pick no pixel (px, py)\n"
         << "  --render-mandatory              Gera renders obrigatorios (>=500x500, zoom in/out) + log de Pick\n"
         << "  --render-all-demos              Renderiza o cenario do Sahur + bateria completa de bonus (1/2/3 PF, Orto, Obliqua)\n";
@@ -78,17 +78,6 @@ void printPickReport(const cg::PickResult& res, int px, int py) {
     std::cout << "\n";
 }
 
-bool hasPngExtension(const std::string& path) {
-    if (path.size() < 4) {
-        return false;
-    }
-    const std::string ext = path.substr(path.size() - 4);
-    return (ext[0] == '.') &&
-           (ext[1] == 'p' || ext[1] == 'P') &&
-           (ext[2] == 'n' || ext[2] == 'N') &&
-           (ext[3] == 'g' || ext[3] == 'G');
-}
-
 bool renderAndSave(const cg::Renderer& renderer,
                    const cg::Scene& scene,
                    const cg::Camera& camera,
@@ -99,11 +88,8 @@ bool renderAndSave(const cg::Renderer& renderer,
     const auto t1                = std::chrono::steady_clock::now();
     const auto ms                = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
 
-    const bool isPng = hasPngExtension(outPath);
-    const bool saved = isPng ? cg::ImageWriter::savePNG(outPath, buffer)
-                             : cg::ImageWriter::savePPM(outPath, buffer, true);
-    if (!saved) {
-        std::cerr << "[ERRO] Falha ao salvar " << (isPng ? "PNG" : "PPM") << " em: " << outPath << "\n";
+    if (!cg::ImageWriter::savePPM(outPath, buffer, true)) {
+        std::cerr << "[ERRO] Falha ao salvar PPM em: " << outPath << "\n";
         return false;
     }
 

@@ -1,7 +1,4 @@
 #include <cmath>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <set>
@@ -15,7 +12,6 @@
 #include "cg/geometry/Mesh.h"
 #include "cg/geometry/Sphere.h"
 #include "cg/geometry/Triangle.h"
-#include "cg/io/ImageWriter.h"
 #include "cg/math/Mat4.h"
 #include "cg/math/MathUtils.h"
 #include "cg/math/Quaternion.h"
@@ -185,19 +181,6 @@ void testSahurSceneChecklistAndOctant() {
     cfg.enableShadows  = true;
     const cg::ImageBuffer img = renderer.render(street, streetCam, cfg);
     CHECK(img.width() == 500 && img.height() == 500);
-
-    // Exportação nativa em PNG da imagem da câmera
-    const std::string pngOut = "output/test_camera_capture.png";
-    CHECK(cg::ImageWriter::savePNG(pngOut, img));
-    CHECK(std::filesystem::exists(pngOut));
-    {
-        std::ifstream in(pngOut, std::ios::binary);
-        uint8_t sig[8] = {0};
-        in.read(reinterpret_cast<char*>(sig), 8);
-        CHECK(in.good());
-        CHECK(sig[0] == 0x89u && sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G' &&
-              sig[4] == 0x0Du && sig[5] == 0x0Au && sig[6] == 0x1Au && sig[7] == 0x0Au);
-    }
 }
 
 } // namespace

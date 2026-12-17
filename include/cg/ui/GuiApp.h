@@ -89,7 +89,6 @@ private:
     void markSceneDirty(bool interactiveMove);
     void updateRenderIfNeeded();
     void uploadBufferToTexture(const ImageBuffer& buffer);
-    void exportCameraImage(bool asPng);
 
     void handleKeyboardNavigation(double dtSeconds);
     void drawMainUi();
