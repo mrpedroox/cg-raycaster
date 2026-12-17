@@ -13,6 +13,7 @@ public:
                     Transform transform = Transform::identity());
 
     void addChild(std::shared_ptr<Object3D> child);
+    bool removeChild(const Object3D* target);
     void refreshBounds();
     const std::vector<std::shared_ptr<Object3D>>& children() const { return m_children; }
 

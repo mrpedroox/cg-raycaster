@@ -5,6 +5,7 @@
 #include <string>
 
 #include "cg/camera/Camera.h"
+#include "cg/geometry/CompositeObject.h"
 #include "cg/geometry/Object3D.h"
 #include "cg/io/ImageTexture.h"
 #include "cg/io/ImageWriter.h"
@@ -156,7 +157,7 @@ void testAllFourLightSourcesAndRuntimeSetters() {
     const cg::LightSample outsideHit = spot.sampleLi(cg::Point3(15.0, 3.0, 5.0)); // > 30°
     CHECK(approx(outsideHit.radiance.r, 0.0));
 
-    // 4. Criação e remoção dinâmica de fontes de luz em Scene (suporte à aba Luzes da GUI)
+    // 4. Criação e remoção dinâmica de fontes de luz e objetos em Scene (suporte à GUI)
     cg::Scene dynScene;
     dynScene.addLight(std::make_shared<cg::PointLight>(cg::Point3(4.0, 4.0, 4.0), cg::Color(1.0, 1.0, 1.0), 1.0, 0.0, 0.0, "Extra1"));
     dynScene.addLight(std::make_shared<cg::PointLight>(cg::Point3(6.0, 4.0, 6.0), cg::Color(0.5, 0.8, 1.0), 1.0, 0.0, 0.0, "Extra2"));
@@ -165,6 +166,28 @@ void testAllFourLightSourcesAndRuntimeSetters() {
     CHECK(dynScene.lights().size() == 1);
     CHECK(dynScene.lights()[0]->name() == "Extra2");
     CHECK(!dynScene.removeLight(5));
+
+    auto dynMat = cg::MaterialLibrary::makeGlossyRedPlastic();
+    dynScene.addObject(std::make_shared<DummySphere>(10, "Obj1", cg::Point3(3.0, 3.0, 3.0), 0.5, dynMat));
+    dynScene.addObject(std::make_shared<DummySphere>(11, "Obj2", cg::Point3(5.0, 3.0, 5.0), 0.5, dynMat));
+    CHECK(dynScene.objects().size() == 2);
+    CHECK(dynScene.removeObject(0));
+    CHECK(dynScene.objects().size() == 1);
+    CHECK(dynScene.objects()[0]->name() == "Obj2");
+    CHECK(!dynScene.removeObject(4));
+
+    // Remoção de sub-peça individual dentro de um CompositeObject
+    auto compGroup = std::make_shared<cg::CompositeObject>(20, "GrupoTeste");
+    auto subA      = std::make_shared<DummySphere>(21, "SubA", cg::Point3(2.0, 2.0, 2.0), 0.4, dynMat);
+    auto subB      = std::make_shared<DummySphere>(22, "SubB", cg::Point3(4.0, 2.0, 4.0), 0.4, dynMat);
+    compGroup->addChild(subA);
+    compGroup->addChild(subB);
+    CHECK(compGroup->children().size() == 2);
+    CHECK(compGroup->removeChild(subA.get()));
+    CHECK(compGroup->children().size() == 1);
+    CHECK(compGroup->children()[0]->name() == "SubB");
+    CHECK(compGroup->worldBounds().isStrictlyInFirstOctant());
+    CHECK(!compGroup->removeChild(subA.get()));
 }
 
 void testPhongShaderAndHardShadows() {

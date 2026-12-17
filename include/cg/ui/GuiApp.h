@@ -105,6 +105,7 @@ private:
     void drawAppearanceInspector();
     void drawLightingInspector();
     void drawCameraInspector();
+    void drawCreateObjectModal();
 
     Object3D* findSelectedRootObject();
     Object3D* findActiveTransformTarget();
@@ -218,6 +219,19 @@ private:
     float m_newSpotInnerDeg{18.0f};
     float m_newSpotOuterDeg{32.0f};
     float m_newDirVec[3]{-0.50f, -1.00f, -0.40f};
+
+    // Buffers de UI para criação dinâmica de novos objetos na cena
+    bool     m_openCreateObjectPopup{false};
+    int      m_newObjType{0}; // 0 = Esfera, 1 = Caixa, 2 = Cilindro, 3 = Cone, 4 = Pirâmide, 5 = Plano
+    int      m_createdObjectCount{0};
+    uint32_t m_nextDynamicObjectId{10000};
+    char     m_newObjName[64]{""};
+    float    m_newObjPos[3]{5.20f, 1.35f, 10.80f};
+    float    m_newObjRadius{0.45f};
+    float    m_newObjHeight{1.20f};
+    float    m_newObjSize[3]{0.80f, 0.80f, 0.80f};
+    int      m_newObjMatPreset{0}; // 0 = Cor Personalizada, 1..4 = MaterialLibrary
+    float    m_newObjColor[3]{0.85f, 0.32f, 0.22f};
 
     float m_matKa[3]{0.1f, 0.1f, 0.1f};
     float m_matKd[3]{0.7f, 0.7f, 0.7f};

@@ -374,8 +374,8 @@ std::shared_ptr<CompositeObject> makeRusticBackHouse(uint32_t& nextId,
 const std::vector<SceneDescriptor>& FinalScene::catalog() {
     static const std::vector<SceneDescriptor> kCatalog = {
         {SceneId::StreetNightV2, "sahur",
-         "Pos Ronda Noturno (Tung Tung Sahur)",
-         "Cenario noturno do Pos Ronda no 1o octante: varanda de concreto, parede de madeira com janela gradeada, placa PENTUNGAN POS RONDA, banco ripado, telhado de caibros, poste com SpotLight, casas .obj ao fundo e Tung Tung Tung Sahur."}
+         "Pos Ronda (Tung Tung Sahur)",
+         "Cenario diurno do Pos Ronda no 1o octante: varanda de concreto, cabana completa de madeira com janela gradeada e teto, placa PENTUNGAN POS RONDA, banco ripado, telhado de caibros, poste com SpotLight, casas .obj ao fundo e Tung Tung Tung Sahur."}
     };
     return kCatalog;
 }
@@ -409,8 +409,8 @@ Scene FinalScene::build(SceneId /*id*/, Camera* outDefaultCamera) {
 Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
     uint32_t nextId = 2000;
     Scene    scene;
-    scene.setAmbientLight(Color(0.16, 0.12, 0.08));
-    scene.setBackgroundColor(Color(0.032, 0.025, 0.020));
+    scene.setAmbientLight(Color(0.88, 0.90, 0.95));
+    scene.setBackgroundColor(Color(0.55, 0.78, 0.96));
 
     // ---------------- Materiais & Texturas ----------------
     const auto gravelTex     = makeGravelTexture();
@@ -491,17 +491,52 @@ Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
             0.24, 3.05, 3.80,
             Transform::translate(8.30, 2.325, 12.15))));
 
-        // Parede traseira fechando o volume do Pos Ronda
+        // Parede traseira fechando o volume do Pos Ronda (-Z)
         cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
             nextId++, "Parede_Fundo_Pos_Ronda", posRondaWallMat,
             3.10, 3.05, 0.22,
             Transform::translate(9.75, 2.325, 10.25))));
 
-        // Pilar de quina de madeira
+        // Parede direita fechando a lateral oposta da cabana (+X)
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Parede_Direita_Pos_Ronda", posRondaWallMat,
+            0.24, 3.05, 3.80,
+            Transform::translate(11.18, 2.325, 12.15))));
+
+        // Parede frontal (+Z) fechando o volume completo das 4 paredes da cabana
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Parede_Frente_Pos_Ronda", posRondaWallMat,
+            3.10, 3.05, 0.22,
+            Transform::translate(9.75, 2.325, 13.94))));
+
+        // Pilares de quina de madeira nas 4 arestas da cabana
         cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
             nextId++, "Pilar_Quina_Pos_Ronda", rafterWoodMat,
             0.14, 3.05, 0.14,
             Transform::translate(8.16, 2.325, 10.28))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Pilar_Quina_Frente_Esq", rafterWoodMat,
+            0.14, 3.05, 0.14,
+            Transform::translate(8.16, 2.325, 14.02))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Pilar_Quina_Fundo_Dir", rafterWoodMat,
+            0.14, 3.05, 0.14,
+            Transform::translate(11.30, 2.325, 10.28))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Pilar_Quina_Frente_Dir", rafterWoodMat,
+            0.14, 3.05, 0.14,
+            Transform::translate(11.30, 2.325, 14.02))));
+
+        // Teto completo da cabana: laje/forro de madeira + telhado de duas águas (.obj)
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Teto_Laje_Pos_Ronda", rafterWoodMat,
+            3.30, 0.14, 4.06,
+            Transform::translate(9.74, 3.92, 12.10))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::loadOBJ(
+            nextId++, "Teto_Telhado_Pos_Ronda", corrugatedRoofMat,
+            "models/house_roof.obj",
+            false,
+            Transform::translate(9.74, 4.54, 12.10) * Transform::scale(1.78, 1.10, 2.15))));
 
         // Placa "PENTUNGAN / POS RONDA" acima da janela (face -X)
         cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
@@ -782,27 +817,27 @@ Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
         scene.addObject(sahur);
     }
 
-    // ---------------- 7. Iluminação noturna quente (Ambiente + 2 Spot + Pontual + Direcional) ----------------
+    // ---------------- 7. Iluminação diurna (Ambiente claro + Sol Direcional + 2 Spot + Pontual) ----------------
     // 1. Spot principal do poste esquerdo iluminando a rua de cascalho e a cabana ao fundo
     scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
         Point3(3.36, 3.46, 6.95),
         Point3(3.85, 0.68, 7.25) - Point3(3.36, 3.46, 6.95),
-        Color(1.48, 1.10, 0.58), 60.0, 26.0, 1.0, 0.032, 0.006, "Spot_Poste_Rua")));
+        Color(1.05, 0.88, 0.58), 60.0, 26.0, 1.0, 0.032, 0.006, "Spot_Poste_Rua")));
 
-    // 2. Halo pontual quente logo abaixo da luminária (ilumina telhados ao fundo, beiral e contorno esquerdo do Sahur)
+    // 2. Halo pontual suave logo abaixo da luminária
     scene.addLight(std::make_shared<PointLight>(
         Point3(3.36, 3.32, 6.95),
-        Color(1.18, 0.85, 0.42), 1.0, 0.11, 0.016, "Pontual_Poste_Halo"));
+        Color(0.75, 0.62, 0.40), 1.0, 0.11, 0.016, "Pontual_Poste_Halo"));
 
-    // 3. Luz quente da varanda do Pos Ronda iluminando o Sahur, o piso de concreto, o banco, a janela e a placa
+    // 3. Luz da varanda do Pos Ronda iluminando o Sahur, o piso de concreto, o banco, a janela e a placa
     scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
         Point3(5.60, 3.22, 13.15),
         Point3(6.75, 1.70, 11.40) - Point3(5.60, 3.22, 13.15),
-        Color(1.06, 0.86, 0.56), 72.0, 36.0, 1.0, 0.050, 0.009, "Spot_Varanda_Pos_Ronda")));
+        Color(0.85, 0.76, 0.60), 72.0, 36.0, 1.0, 0.050, 0.009, "Spot_Varanda_Pos_Ronda")));
 
-    // 4. Preenchimento noturno direcional suave em tom sépia quente
+    // 4. Luz direcional solar de dia
     scene.addLight(std::make_shared<DirectionalLight>(
-        Vec3(0.45, -0.65, -0.52), Color(0.21, 0.16, 0.11), "Direcional_Noite_Quente"));
+        Vec3(0.45, -0.72, -0.48), Color(0.72, 0.70, 0.64), "Direcional_Sol_Dia"));
 
     if (outDefaultCamera != nullptr) {
         outDefaultCamera->setLookAt(

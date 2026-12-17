@@ -14,6 +14,7 @@ namespace cg {
 class Scene {
 public:
     void addObject(std::shared_ptr<Object3D> object);
+    bool removeObject(std::size_t index);
     void addLight(std::shared_ptr<Light> light);
     bool removeLight(std::size_t index);
 

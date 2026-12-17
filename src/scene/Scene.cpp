@@ -12,6 +12,15 @@ void Scene::addObject(std::shared_ptr<Object3D> object) {
     }
 }
 
+bool Scene::removeObject(std::size_t index) {
+    if (index >= m_objects.size()) {
+        return false;
+    }
+    m_objects.erase(m_objects.begin() + static_cast<std::ptrdiff_t>(index));
+    m_boundsCacheValid = false;
+    return true;
+}
+
 void Scene::addLight(std::shared_ptr<Light> light) {
     if (light) {
         m_lights.push_back(std::move(light));

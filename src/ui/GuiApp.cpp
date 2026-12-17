@@ -21,12 +21,18 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
+#include "cg/geometry/BoundedPlane.h"
 #include "cg/geometry/CompositeObject.h"
+#include "cg/geometry/Cone.h"
+#include "cg/geometry/Cylinder.h"
+#include "cg/geometry/Mesh.h"
+#include "cg/geometry/Sphere.h"
 #include "cg/io/ImageWriter.h"
 #include "cg/math/MathUtils.h"
 #include "cg/scene/DirectionalLight.h"
 #include "cg/scene/PointLight.h"
 #include "cg/scene/SpotLight.h"
+#include "cg/scene/TestScenes.h"
 
 namespace cg {
 
@@ -595,6 +601,10 @@ void GuiApp::loadScene(SceneId id) {
     m_baseMaterials.clear();
     m_spotTargets.clear();
     m_createdLightCount     = 0;
+    m_createdObjectCount    = 0;
+    m_nextDynamicObjectId   = 10000;
+    m_openCreateObjectPopup = false;
+    m_newObjName[0]         = '\0';
     m_forceOpenFocusedLight = false;
     m_lastPreviewRenderMs   = 0;
 
@@ -1038,6 +1048,12 @@ void GuiApp::drawMainUi() {
     ImGui::SameLine();
     drawWorkspaceRightDock();
 
+    if (m_openCreateObjectPopup) {
+        ImGui::OpenPopup("Criar Novo Objeto 3D");
+        m_openCreateObjectPopup = false;
+    }
+    drawCreateObjectModal();
+
     ImGui::End();
 }
 
@@ -1061,7 +1077,7 @@ void GuiApp::drawTopHeaderBar() {
     ImGui::SameLine(0.0f, 5.0f);
 
     const auto& sceneDesc = FinalScene::catalog().front();
-    ImGui::Text("Pos Ronda Noturno • Tung Tung Sahur");
+    ImGui::Text("Pos Ronda • Tung Tung Sahur");
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s\n%s", sceneDesc.title, sceneDesc.description);
     }
@@ -1586,16 +1602,25 @@ void GuiApp::drawSceneOutlinerCard(float height) {
 
     char objTabLbl[48];
     char lgtTabLbl[48];
-    std::snprintf(objTabLbl, sizeof(objTabLbl), "Objetos na Cena (%zu)", objs.size());
-    std::snprintf(lgtTabLbl, sizeof(lgtTabLbl), "Fontes de Luz (%zu)", lights.size());
+    std::snprintf(objTabLbl, sizeof(objTabLbl), "Objetos (%zu)", objs.size());
+    std::snprintf(lgtTabLbl, sizeof(lgtTabLbl), "Luzes (%zu)", lights.size());
 
-    if (drawPillButton(objTabLbl, m_outlinerFilter == OutlinerFilter::Objects, m_lightPaperTheme, ImVec2(175.0f, 0.0f))) {
+    const float availW  = ImGui::GetContentRegionAvail().x;
+    const float gap     = 5.0f;
+    const float createW = 126.0f;
+    const float tabW    = std::max(90.0f, (availW - createW - 2.0f * gap) * 0.5f);
+
+    if (drawPillButton(objTabLbl, m_outlinerFilter == OutlinerFilter::Objects, m_lightPaperTheme, ImVec2(tabW, 0.0f))) {
         m_outlinerFilter = OutlinerFilter::Objects;
     }
-    ImGui::SameLine(0.0f, 6.0f);
-    if (drawPillButton(lgtTabLbl, m_outlinerFilter == OutlinerFilter::Lights, m_lightPaperTheme, ImVec2(165.0f, 0.0f))) {
-        m_outlinerFilter  = OutlinerFilter::Lights;
+    ImGui::SameLine(0.0f, gap);
+    if (drawPillButton(lgtTabLbl, m_outlinerFilter == OutlinerFilter::Lights, m_lightPaperTheme, ImVec2(tabW, 0.0f))) {
+        m_outlinerFilter   = OutlinerFilter::Lights;
         m_inspectorSection = InspectorSection::Lighting;
+    }
+    ImGui::SameLine(0.0f, gap);
+    if (drawPrimaryActionButton("+ Criar Objeto", m_lightPaperTheme, ImVec2(createW, 0.0f))) {
+        m_openCreateObjectPopup = true;
     }
 
     ImGui::Separator();
@@ -2091,6 +2116,77 @@ void GuiApp::drawGeometryInspector() {
             markSceneDirty(false);
         }
     }
+
+    const bool  removingSubPiece = (!m_editWholeGroup && target != nullptr && target != rootObj);
+    const char* removeBtnLabel   = removingSubPiece
+        ? "Remover Sub-peça Selecionada"
+        : "Remover Objeto Selecionado da Cena";
+
+    if (ImGui::Button(removeBtnLabel, ImVec2(-1.0f, 0.0f))) {
+        if (m_selectedObjectIndex >= 0 &&
+            m_selectedObjectIndex < static_cast<int>(m_scene.objects().size())) {
+            const std::size_t idx = static_cast<std::size_t>(m_selectedObjectIndex);
+            if (removingSubPiece) {
+                if (auto* rootComp = dynamic_cast<CompositeObject*>(rootObj)) {
+                    const Object3D*   removedPtr  = target;
+                    const std::string removedName = target->name();
+                    if (rootComp->removeChild(removedPtr)) {
+                        if (m_lastPick.hit && m_lastPick.record.object == removedPtr) {
+                            m_lastPick   = PickResult{};
+                            m_lastPickPx = -1;
+                            m_lastPickPy = -1;
+                        }
+                        m_selectedSubObject = nullptr;
+                        m_editWholeGroup    = true;
+                        if (rootComp->children().empty()) {
+                            if (m_lastPick.hit && m_lastPick.record.rootObject == rootObj) {
+                                m_lastPick   = PickResult{};
+                                m_lastPickPx = -1;
+                                m_lastPickPy = -1;
+                            }
+                            m_scene.removeObject(idx);
+                            const int remaining = static_cast<int>(m_scene.objects().size());
+                            if (remaining <= 0) {
+                                m_selectedObjectIndex = -1;
+                            } else if (m_selectedObjectIndex >= remaining) {
+                                m_selectedObjectIndex = remaining - 1;
+                            }
+                        } else {
+                            m_scene.clearBoundsCache();
+                        }
+                        syncObjectInputsFromSelection();
+                        revalidateFirstOctant();
+                        m_statusMessage = "Sub-peça removida: " + removedName;
+                        m_statusIsError = false;
+                        markSceneDirty(false);
+                    }
+                }
+            } else {
+                const Object3D*   removedPtr  = m_scene.objects()[idx].get();
+                const std::string removedName = removedPtr ? removedPtr->name() : "Objeto";
+                if (m_scene.removeObject(idx)) {
+                    if (m_lastPick.hit && m_lastPick.record.rootObject == removedPtr) {
+                        m_lastPick   = PickResult{};
+                        m_lastPickPx = -1;
+                        m_lastPickPy = -1;
+                    }
+                    m_selectedSubObject = nullptr;
+                    m_editWholeGroup    = true;
+                    const int remaining = static_cast<int>(m_scene.objects().size());
+                    if (remaining <= 0) {
+                        m_selectedObjectIndex = -1;
+                    } else if (m_selectedObjectIndex >= remaining) {
+                        m_selectedObjectIndex = remaining - 1;
+                    }
+                    syncObjectInputsFromSelection();
+                    revalidateFirstOctant();
+                    m_statusMessage = "Objeto removido: " + removedName;
+                    m_statusIsError = false;
+                    markSceneDirty(false);
+                }
+            }
+        }
+    }
 }
 
 void GuiApp::drawAppearanceInspector() {
@@ -2582,6 +2678,180 @@ void GuiApp::drawCameraInspector() {
     drawSectionHeading("Velocidade de Voo (WASD / QE / Setas / Z-X)", m_fontBold, m_lightPaperTheme);
     ImGui::SliderFloat("Translação", &m_navMoveSpeed, 0.5f, 18.0f, "%.1f");
     ImGui::SliderFloat("Rotação (°/s)", &m_navRotSpeedDeg, 10.0f, 120.0f, "%.0f");
+}
+
+void GuiApp::drawCreateObjectModal() {
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(430.0f, 0.0f), ImGuiCond_Appearing);
+
+    if (!ImGui::BeginPopupModal("Criar Novo Objeto 3D", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+
+    drawSectionHeading("Tipo de Primitiva", m_fontBold, m_lightPaperTheme);
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float btnW   = (availW - 8.0f) / 3.0f;
+
+    if (drawPillButton("Esfera", m_newObjType == 0, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 0; }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Caixa", m_newObjType == 1, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 1; }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Cilindro", m_newObjType == 2, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 2; }
+
+    if (drawPillButton("Cone", m_newObjType == 3, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 3; }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Pirâmide", m_newObjType == 4, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 4; }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Plano", m_newObjType == 5, m_lightPaperTheme, ImVec2(btnW, 0.0f))) { m_newObjType = 5; }
+
+    ImGui::Spacing();
+    ImGui::InputTextWithHint("Nome##newObj", "Automático...", m_newObjName, sizeof(m_newObjName));
+
+    drawSectionHeading("Dimensões & Posição (1º Octante)", m_fontBold, m_lightPaperTheme);
+    if (m_newObjType == 0) {
+        ImGui::DragFloat("Raio##newObj", &m_newObjRadius, 0.05f, 0.05f, 5.0f, "%.2f");
+    } else if (m_newObjType == 1 || m_newObjType == 4) {
+        ImGui::DragFloat3("Dimensões (X,Y,Z)##newObj", m_newObjSize, 0.05f, 0.05f, 10.0f, "%.2f");
+    } else if (m_newObjType == 2 || m_newObjType == 3) {
+        ImGui::DragFloat("Raio##newObj", &m_newObjRadius, 0.05f, 0.05f, 5.0f, "%.2f");
+        ImGui::DragFloat("Altura##newObj", &m_newObjHeight, 0.05f, 0.05f, 10.0f, "%.2f");
+    } else {
+        ImGui::DragFloat("Largura (X)##newObj", &m_newObjSize[0], 0.05f, 0.05f, 12.0f, "%.2f");
+        ImGui::DragFloat("Profundidade (Z)##newObj", &m_newObjSize[2], 0.05f, 0.05f, 12.0f, "%.2f");
+    }
+
+    ImGui::DragFloat3("Posição (X,Y,Z)##newObj", m_newObjPos, 0.1f, 0.1f, 40.0f, "%.2f");
+    if (m_lastPick.hit) {
+        if (ImGui::SmallButton("Apoiar no Último Pick##newObj")) {
+            double halfY = 0.02;
+            if (m_newObjType == 0) {
+                halfY = std::max(0.05, static_cast<double>(m_newObjRadius));
+            } else if (m_newObjType == 1 || m_newObjType == 4) {
+                halfY = 0.5 * std::max(0.05, static_cast<double>(m_newObjSize[1]));
+            } else if (m_newObjType == 2 || m_newObjType == 3) {
+                halfY = 0.5 * std::max(0.05, static_cast<double>(m_newObjHeight));
+            }
+            m_newObjPos[0] = static_cast<float>(std::max(0.5, m_lastPick.record.point.x));
+            m_newObjPos[1] = static_cast<float>(std::max(0.5, m_lastPick.record.point.y + halfY));
+            m_newObjPos[2] = static_cast<float>(std::max(0.5, m_lastPick.record.point.z));
+        }
+        ImGui::SameLine(0.0f, 6.0f);
+    }
+    if (ImGui::SmallButton("Na Frente da Câmera##newObj")) {
+        const Point3 frontPt = m_camera.eye() + (-m_camera.back()) * 3.5;
+        m_newObjPos[0]       = static_cast<float>(std::max(1.0, frontPt.x));
+        m_newObjPos[1]       = static_cast<float>(std::max(1.0, frontPt.y));
+        m_newObjPos[2]       = static_cast<float>(std::max(1.0, frontPt.z));
+    }
+
+    drawSectionHeading("Material & Cor", m_fontBold, m_lightPaperTheme);
+    const char* matPresets[] = {
+        "Cor Personalizada",
+        "Terracota Fosca",
+        "Plástico Vermelho",
+        "Ouro Polido",
+        "Cerâmica Esmeralda"
+    };
+    ImGui::Combo("Acabamento##newObj", &m_newObjMatPreset, matPresets, 5);
+    if (m_newObjMatPreset == 0) {
+        ImGui::ColorEdit3("Cor (Kd)##newObj", m_newObjColor);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    const float halfW = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
+    if (drawPrimaryActionButton("+ Criar Objeto na Cena", m_lightPaperTheme, ImVec2(halfW, 0.0f))) {
+        ++m_createdObjectCount;
+
+        static const char* kTypePrefixes[] = {
+            "Esfera_Extra_",
+            "Caixa_Extra_",
+            "Cilindro_Extra_",
+            "Cone_Extra_",
+            "Piramide_Extra_",
+            "Plano_Extra_"
+        };
+        const int   safeType = std::clamp(m_newObjType, 0, 5);
+        std::string objName  = (m_newObjName[0] != '\0')
+            ? std::string(m_newObjName)
+            : (std::string(kTypePrefixes[safeType]) + std::to_string(m_createdObjectCount));
+
+        std::shared_ptr<Material> mat;
+        switch (m_newObjMatPreset) {
+            case 1:  mat = MaterialLibrary::makeMatteTerracotta(objName + "_Mat");  break;
+            case 2:  mat = MaterialLibrary::makeGlossyRedPlastic(objName + "_Mat"); break;
+            case 3:  mat = MaterialLibrary::makePolishedGold(objName + "_Mat");     break;
+            case 4:  mat = MaterialLibrary::makeEmeraldCeramic(objName + "_Mat");   break;
+            default: {
+                mat            = std::make_shared<Material>();
+                mat->name      = objName + "_Mat";
+                mat->kd        = Color(m_newObjColor[0], m_newObjColor[1], m_newObjColor[2]);
+                mat->ka        = Color(m_newObjColor[0] * 0.25, m_newObjColor[1] * 0.25, m_newObjColor[2] * 0.25);
+                mat->ks        = Color(0.35, 0.35, 0.35);
+                mat->shininess = 32.0;
+                break;
+            }
+        }
+
+        const Transform tf = Transform::translate(
+            static_cast<double>(m_newObjPos[0]),
+            static_cast<double>(m_newObjPos[1]),
+            static_cast<double>(m_newObjPos[2])
+        );
+        const double radius = std::max(0.05, static_cast<double>(m_newObjRadius));
+        const double height = std::max(0.05, static_cast<double>(m_newObjHeight));
+        const double sx     = std::max(0.05, static_cast<double>(m_newObjSize[0]));
+        const double sy     = std::max(0.05, static_cast<double>(m_newObjSize[1]));
+        const double sz     = std::max(0.05, static_cast<double>(m_newObjSize[2]));
+
+        std::shared_ptr<Object3D> newObj;
+        const uint32_t            newId = m_nextDynamicObjectId++;
+        switch (safeType) {
+            case 0:
+                newObj = std::make_shared<Sphere>(newId, objName, mat, tf, radius);
+                break;
+            case 1:
+                newObj = std::make_shared<Mesh>(Mesh::createBox(newId, objName, mat, sx, sy, sz, tf));
+                break;
+            case 2:
+                newObj = std::make_shared<Cylinder>(Cylinder::solid(newId, objName, mat, tf, radius, height));
+                break;
+            case 3:
+                newObj = std::make_shared<Cone>(Cone::complete(newId, objName, mat, tf, radius, height, true));
+                break;
+            case 4:
+                newObj = std::make_shared<Mesh>(Mesh::createPyramid(newId, objName, mat, sx, sy, sz, tf));
+                break;
+            default:
+                newObj = std::make_shared<BoundedPlane>(BoundedPlane::rectangle(newId, objName, mat, sx, sz, tf));
+                break;
+        }
+
+        m_scene.addObject(newObj);
+        saveOriginalStateRecursive(newObj);
+
+        m_selectedObjectIndex = static_cast<int>(m_scene.objects().size()) - 1;
+        m_selectedSubObject   = nullptr;
+        m_editWholeGroup      = true;
+        m_outlinerFilter      = OutlinerFilter::Objects;
+        m_inspectorSection    = InspectorSection::Geometry;
+        syncObjectInputsFromSelection();
+        revalidateFirstOctant();
+
+        m_statusMessage = "Objeto criado: " + newObj->name();
+        m_statusIsError = false;
+        m_newObjName[0] = '\0';
+        markSceneDirty(false);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine(0.0f, 6.0f);
+    if (ImGui::Button("Cancelar", ImVec2(halfW, 0.0f))) {
+        ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
 }
 
 } // namespace cg

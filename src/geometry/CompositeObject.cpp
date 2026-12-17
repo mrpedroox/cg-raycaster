@@ -21,6 +21,26 @@ void CompositeObject::addChild(std::shared_ptr<Object3D> child) {
     rebuildBvh();
 }
 
+bool CompositeObject::removeChild(const Object3D* target) {
+    if (target == nullptr) {
+        return false;
+    }
+    for (auto it = m_children.begin(); it != m_children.end(); ++it) {
+        if (it->get() == target) {
+            m_children.erase(it);
+            refreshBounds();
+            return true;
+        }
+        if (auto* subComp = dynamic_cast<CompositeObject*>(it->get())) {
+            if (subComp->removeChild(target)) {
+                refreshBounds();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void CompositeObject::refreshBounds() {
     m_cachedLocalBounds = AABB::empty();
     m_childBounds.clear();
