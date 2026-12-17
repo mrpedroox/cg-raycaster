@@ -212,14 +212,14 @@ ctest --test-dir build --output-on-failure
   - **Botão direito (arrastar)** ou **Setas:** gira a câmera (`yaw` / `pitch`); **`Z / X`:** `roll`.
   - **`W / A / S / D` + `Q / E`:** voo livre 6-DOF da câmera.
   - **Scroll do mouse:** afasta/aproxima suavemente a câmera (*dolly*) em Perspectiva sem distorcer o FOV (**`Ctrl + Scroll`** ajusta o zoom óptico da janela; em Ortográfica/Oblíqua o Scroll ajusta o zoom óptico diretamente).
-- **Barra superior:** presets de resolução (`500×500`, `800×600`, `1000×750`), `AA 2×2`, `Sombras`, `Exportar PPM`, `Restaurar`, alternância de tema (`Escuro`/`Claro`), indicador ao vivo do `1º Octante` e tempo de render (`ms`).
+- **Barra superior:** presets de resolução (`500×500`, `800×600`, `1000×750`), `AA 2×2`, `Sombras`, **`Salvar PNG`** (gera `output/camera_NNN.png` em resolução completa), `Exportar PPM`, `Restaurar`, alternância de tema (`Escuro`/`Claro`), indicador ao vivo do `1º Octante` e tempo de render (`ms`).
 - **Barra de guias e projeções:** toggles de guias 3D (`Origem (0,0,0) e Eixos`, `Vetores de Luz`, `Caixa AABB e Pivô`) e presets rápidos (`Vista da Cena`, `1 Fuga`, `2 Fugas`, `3 Fugas`, `Perspectiva`, `Ortográfica`, `Cabinet`, `Cavalier`, `Zoom +`, `Zoom -`).
 - **Painel direito (Outliner + Inspetor):**
   - **Outliner:** alterna entre `Objetos na Cena` (com expansão de sub-peças) e `Fontes de Luz`.
   - **`Geometria`:** alterna escopo (`Grupo Inteiro` vs `Sub-peça`), seletor visual **3×3 de Pivô** (`Centro`, `Base Chão`, `Quina`, `Ponto do Pick`, `Origem`, customizado) e as 5 operações (`Mover`, `Girar` X/Y/Z e Quatérnio, `Escalar`, `Cisalhar`, `Espelhar`).
   - **`Aparência`:** edição ao vivo de `Kd`, `Ks`, `Ka`, expoente especular `m`, textura UV e acabamentos rápidos (`Fosco`, `Plástico`, `Ouro Polido`).
   - **`Luzes`:** luz ambiente, cor do céu, criação/remoção dinâmica de fontes (`Pontual`, `Spot`, `Direcional`) e edição ao vivo de posição, alvo, abertura de cone e intensidade.
-  - **`Câmera`:** edição numérica de `Eye`, `At`, `Up Point`, distância focal `d`, janela `[xmin, xmax] × [ymin, ymax]`, parâmetros oblíquos (`L` e `α`) e velocidade de navegação.
+  - **`Câmera`:** edição numérica de `Eye`, `At`, `Up Point`, distância focal `d`, janela `[xmin, xmax] × [ymin, ymax]`, parâmetros oblíquos (`L` e `α`), velocidade de navegação e botão **`Salvar Imagem PNG da Câmera`**.
 
 ---
 
@@ -234,12 +234,12 @@ ctest --test-dir build --output-on-failure
 | `--width <W>` / `--height <H>` | Define resolução da imagem (padrão `800×600`) | `--width 1000 --height 750` |
 | `--spp <1\|2>` | Subamostragem SSAA ($1\times 1$ ou $2\times 2$) | `--spp 2` |
 | `--no-shadows` | Desativa *shadow rays* | `--no-shadows` |
-| `--out <arquivo.ppm>` | Caminho do PPM de saída (padrão `output/render_default.ppm`) | `--out output/teste.ppm` |
+| `--out <arquivo.ppm\|.png>` | Caminho do arquivo PPM ou PNG de saída (padrão `output/render_default.ppm`) | `--out output/camera.png` |
 | `--pick <px> <py>` | Executa `Pick` no pixel `(px, py)` e imprime detalhes no console | `--pick 400 300` |
 | `--render-mandatory` | Gera renders obrigatórios ($\ge 500\times 500$, zoom in/out) + `Pick` | `--render-mandatory` |
 | `--render-all-demos` | Gera `--render-mandatory` + 1/2/3 PF, Ortográfica, Cavalier e Cabinet | `--render-all-demos` |
 
-> **Sobre PNG e Texturas (`external/stb/`):** o formato PPM funciona nativamente sem dependências externas. Caso `stb_image.h` e `stb_image_write.h` sejam adicionados em `external/stb/`, `ImageTexture` e `ImageWriter::savePNG` habilitam PNG/JPG automaticamente via `__has_include`.
+> **Sobre PNG e Texturas (`external/stb/`):** tanto **PPM** quanto **PNG** (`ImageWriter::savePNG`, botão **`Salvar PNG`** na GUI e `--out arquivo.png` no CLI) funcionam **nativamente em C++17 sem dependências externas**. Caso `stb_image.h` seja adicionado em `external/stb/`, `ImageTexture` também habilita leitura de texturas PNG/JPG automaticamente via `__has_include`.
 
 ---
 

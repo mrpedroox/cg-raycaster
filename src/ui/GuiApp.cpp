@@ -975,6 +975,55 @@ void GuiApp::uploadBufferToTexture(const ImageBuffer& buffer) {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void GuiApp::exportCameraImage(bool asPng) {
+    // Garante que a imagem salva esteja sempre na resolução completa configurada (e não em preview)
+    if (m_isPreviewFrame || m_dirty ||
+        m_lastBuffer.width() != m_targetWidth ||
+        m_lastBuffer.height() != m_targetHeight) {
+        RenderConfig cfg;
+        cfg.width          = m_targetWidth;
+        cfg.height         = m_targetHeight;
+        cfg.samplesPerAxis = m_targetSpp;
+        cfg.enableShadows  = m_enableShadows;
+
+        const auto t0  = std::chrono::steady_clock::now();
+        m_lastBuffer   = m_renderer.render(m_scene, m_camera, cfg);
+        const auto t1  = std::chrono::steady_clock::now();
+        m_lastRenderMs = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+
+        uploadBufferToTexture(m_lastBuffer);
+        m_isPreviewFrame = false;
+        m_dirty          = false;
+        m_isPreviewDirty = false;
+    }
+
+    std::string outFile;
+    bool        ok = false;
+
+    if (asPng) {
+        int idx = 1;
+        char buf[64];
+        do {
+            std::snprintf(buf, sizeof(buf), "output/camera_%03d.png", idx++);
+            outFile = buf;
+        } while (std::filesystem::exists(outFile) && idx < 10000);
+        ok = ImageWriter::savePNG(outFile, m_lastBuffer);
+    } else {
+        outFile = "output/gui_export.ppm";
+        ok      = ImageWriter::savePPM(outFile, m_lastBuffer, true);
+    }
+
+    if (ok) {
+        m_statusMessage = "Salvo em " + outFile + " (" +
+                          std::to_string(m_lastBuffer.width()) + "x" +
+                          std::to_string(m_lastBuffer.height()) + ")";
+        m_statusIsError = false;
+    } else {
+        m_statusMessage = "Erro ao salvar " + outFile;
+        m_statusIsError = true;
+    }
+}
+
 void GuiApp::handleKeyboardNavigation(double dtSeconds) {
     if (ImGui::GetIO().WantTextInput) {
         m_isNavigatingKeyboard = false;
@@ -1102,15 +1151,12 @@ void GuiApp::drawTopHeaderBar() {
     }
 
     ImGui::SameLine(0.0f, 8.0f);
+    if (drawPrimaryActionButton("Salvar PNG", m_lightPaperTheme, ImVec2(0.0f, 0.0f))) {
+        exportCameraImage(true);
+    }
+    ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("Exportar PPM")) {
-        const std::string outFile = "output/gui_export.ppm";
-        if (ImageWriter::savePPM(outFile, m_lastBuffer, true)) {
-            m_statusMessage = "Salvo em " + outFile;
-            m_statusIsError = false;
-        } else {
-            m_statusMessage = "Erro ao salvar " + outFile;
-            m_statusIsError = true;
-        }
+        exportCameraImage(false);
     }
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("Restaurar")) {
@@ -2582,6 +2628,13 @@ void GuiApp::drawCameraInspector() {
     drawSectionHeading("Velocidade de Voo (WASD / QE / Setas / Z-X)", m_fontBold, m_lightPaperTheme);
     ImGui::SliderFloat("Translação", &m_navMoveSpeed, 0.5f, 18.0f, "%.1f");
     ImGui::SliderFloat("Rotação (°/s)", &m_navRotSpeedDeg, 10.0f, 120.0f, "%.0f");
+
+    drawSectionHeading("Captura de Imagem da Câmera", m_fontBold, m_lightPaperTheme);
+    if (drawPrimaryActionButton("Salvar Imagem PNG da Câmera", m_lightPaperTheme)) {
+        exportCameraImage(true);
+    }
+    ImGui::TextDisabled("Salva em output/camera_NNN.png na resolução atual (%dx%d%s).",
+                        m_targetWidth, m_targetHeight, m_targetSpp >= 2 ? ", AA 2×2" : "");
 }
 
 } // namespace cg
