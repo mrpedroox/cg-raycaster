@@ -865,6 +865,30 @@ void GuiApp::applyPreset(CameraPresetId id) {
     markSceneDirty(false);
 }
 
+void GuiApp::applyClampedZoom(double factor) {
+    if (factor <= 0.0) {
+        return;
+    }
+    const double curHalfH = 0.5 * (m_camera.ymax() - m_camera.ymin());
+    if (curHalfH <= 1e-9) {
+        return;
+    }
+
+    double minHalfH = 0.35;
+    double maxHalfH = 14.0;
+    if (m_camera.projection() == ProjectionType::Perspective) {
+        const double d = std::max(1e-3, m_camera.focalDistance());
+        minHalfH       = 0.12 * d;
+        maxHalfH       = 1.15 * d;
+    }
+
+    const double clampedHalfH    = clamp(curHalfH / factor, minHalfH, maxHalfH);
+    const double effectiveFactor = curHalfH / clampedHalfH;
+    if (std::abs(effectiveFactor - 1.0) > 1e-6) {
+        m_camera.zoom(effectiveFactor);
+    }
+}
+
 void GuiApp::markSceneDirty(bool interactiveMove) {
     m_dirty = true;
     if (interactiveMove) {
@@ -1196,9 +1220,20 @@ void GuiApp::drawViewportCanvas(float height) {
         const bool     ctrlDown  = io.KeyCtrl;
         const bool     altDown   = io.KeyAlt;
 
-        // Scroll no canvas faz Zoom In / Zoom Out
+        // Scroll no canvas: Dolly suave em Perspectiva (Ctrl+Scroll ou Orto/Obliqua aplica Zoom optico limitado)
         if (hovered && std::abs(io.MouseWheel) > 0.0f) {
-            m_camera.zoom(io.MouseWheel > 0.0f ? 1.12 : (1.0 / 1.12));
+            const double wheel = clamp(static_cast<double>(io.MouseWheel), -4.0, 4.0);
+            if (m_camera.projection() == ProjectionType::Perspective && !ctrlDown) {
+                const Point3 sceneCenter(6.5, 2.0, 9.0);
+                const double distToCenter = (m_camera.eye() - sceneCenter).length();
+                const double dollyStep    = wheel * clamp(0.18 * distToCenter, 0.45, 2.20);
+                const Point3 nextEye      = m_camera.eye() + (-m_camera.back()) * dollyStep;
+                if (dollyStep > 0.0 || (nextEye - sceneCenter).length() <= 35.0) {
+                    m_camera.moveLocal(0.0, 0.0, dollyStep);
+                }
+            } else {
+                applyClampedZoom(std::pow(1.12, wheel));
+            }
             syncCameraInputsFromCamera();
             markSceneDirty(true);
         }
@@ -1485,13 +1520,13 @@ void GuiApp::drawQuickProjectionRibbon() {
     ImGui::SameLine(0.0f, 8.0f);
 
     if (ImGui::Button("Zoom +")) {
-        m_camera.zoom(1.25);
+        applyClampedZoom(1.25);
         syncCameraInputsFromCamera();
         markSceneDirty(false);
     }
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("Zoom -")) {
-        m_camera.zoom(0.80);
+        applyClampedZoom(0.80);
         syncCameraInputsFromCamera();
         markSceneDirty(false);
     }

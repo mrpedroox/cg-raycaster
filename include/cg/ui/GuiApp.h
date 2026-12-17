@@ -84,6 +84,7 @@ private:
     void applyCameraLookAtFromInputs();
     void applyCameraWindowFromInputs();
     void applyPreset(CameraPresetId id);
+    void applyClampedZoom(double factor);
 
     void markSceneDirty(bool interactiveMove);
     void updateRenderIfNeeded();
