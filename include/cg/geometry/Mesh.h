@@ -61,6 +61,9 @@ public:
                         double tMin,
                         double tMax,
                         HitRecord& localRec) const override;
+    bool occludedLocal(const Ray& localRay,
+                       double tMin,
+                       double maxDist) const override;
 
     AABB        localBounds() const override { return m_localBounds; }
     const char* typeName() const override { return "Mesh"; }

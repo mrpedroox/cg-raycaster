@@ -16,10 +16,18 @@ ImageBuffer Renderer::render(const Scene& scene,
 
     ImageBuffer buffer(width, height);
 
+    // Prepara o cache de AABBs de topo na thread principal antes da região paralela OpenMP
+    // e limpa logo ao término (100% thread-safe, zero risco de cache defasado fora do render).
+    struct ScopedSceneCache {
+        const Scene& s;
+        explicit ScopedSceneCache(const Scene& sceneRef) : s(sceneRef) { s.rebuildBoundsCache(); }
+        ~ScopedSceneCache() { s.clearBoundsCache(); }
+    } cacheGuard(scene);
+
     // Paralelização CPU com OpenMP: cada linha da imagem é independente das demais,
-    // e schedule(dynamic) balanceia linhas com muitas interseções vs linhas de céu vazio.
+    // e schedule(dynamic, 4) balanceia carga reduzindo contenção em resoluções de preview.
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic, 4)
 #endif
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {

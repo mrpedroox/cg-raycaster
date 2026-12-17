@@ -35,6 +35,9 @@ public:
                                double tMin,
                                double tMax,
                                HitRecord& localRec) const override;
+    bool        occludedLocal(const Ray& localRay,
+                              double tMin,
+                              double maxDist) const override;
     AABB        localBounds() const override;
     const char* typeName() const override { return "Sphere"; }
 

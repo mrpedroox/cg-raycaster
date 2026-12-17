@@ -99,6 +99,39 @@ bool Sphere::intersectLocal(const Ray& localRay,
     return false;
 }
 
+bool Sphere::occludedLocal(const Ray& localRay,
+                           double tMin,
+                           double maxDist) const {
+    const Vec3   oc    = localRay.origin - Point3(0.0, 0.0, 0.0);
+    const double a     = dot(localRay.direction, localRay.direction);
+    const double halfB = dot(oc, localRay.direction);
+    const double c     = dot(oc, oc) - m_radius * m_radius;
+    const double discr = halfB * halfB - a * c;
+
+    if (discr < 0.0 || a <= 0.0) {
+        return false;
+    }
+
+    const double sqrtD    = std::sqrt(discr);
+    const double invA     = 1.0 / a;
+    const double roots[2] = {
+        (-halfB - sqrtD) * invA,
+        (-halfB + sqrtD) * invA
+    };
+
+    for (double t : roots) {
+        if (t < tMin || t > maxDist) {
+            continue;
+        }
+        const double hitY = localRay.origin.y + t * localRay.direction.y;
+        if (hitY >= m_yMin && hitY <= m_yMax) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 AABB Sphere::localBounds() const {
     return AABB(
         Point3(-m_radius, m_yMin, -m_radius),

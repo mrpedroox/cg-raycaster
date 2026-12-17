@@ -38,6 +38,16 @@ bool Object3D::intersect(const Ray& worldRay, double tMin, double tMax, HitRecor
     return true;
 }
 
+bool Object3D::occluded(const Ray& worldRay, double tMin, double maxDist) const {
+    const Ray localRay = m_transform.inverseTransformRay(worldRay);
+    return occludedLocal(localRay, tMin, maxDist);
+}
+
+bool Object3D::occludedLocal(const Ray& localRay, double tMin, double maxDist) const {
+    HitRecord dummy;
+    return intersectLocal(localRay, tMin, maxDist, dummy);
+}
+
 AABB Object3D::worldBounds() const {
     const AABB local = localBounds();
     if (!local.isValid()) {

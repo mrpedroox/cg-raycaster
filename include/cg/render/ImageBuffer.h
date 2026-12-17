@@ -18,6 +18,7 @@ public:
 
     std::vector<uint8_t> toRGB8() const;
     std::vector<uint8_t> toRGBA8() const;
+    void                 writeRGBA8(std::vector<uint8_t>& out) const;
 
 private:
     int                m_width;

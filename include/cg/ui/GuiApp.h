@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "cg/camera/Camera.h"
 #include "cg/camera/CameraPresets.h"
@@ -144,8 +145,11 @@ private:
     bool      m_isPreviewFrame{false};
     bool      m_isDraggingCamera{false};
     bool      m_isDraggingObject{false};
+    bool      m_isNavigatingKeyboard{false};
     long long m_lastRenderMs{0};
+    long long m_lastPreviewRenderMs{0};
     std::chrono::steady_clock::time_point m_lastInteractionTime{};
+    std::vector<uint8_t>                  m_rgbaScratch;
 
     // Overlays didáticos no Viewport 2D (Origem (0,0,0), Direção das Luzes, AABB e Pivô)
     bool m_showOriginAndAxes{true};

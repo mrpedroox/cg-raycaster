@@ -29,11 +29,17 @@ public:
     bool occluded(const Ray& shadowRay, double tMin, double maxDist) const; // Early-exit
     bool validateFirstOctant(std::string* errorReport = nullptr) const;
 
+    // Cache temporário de AABBs de topo preparado na thread principal antes do OpenMP em Renderer::render
+    void rebuildBoundsCache() const;
+    void clearBoundsCache() const;
+
 private:
     std::vector<std::shared_ptr<Object3D>> m_objects;
     std::vector<std::shared_ptr<Light>>    m_lights;
     Color                                  m_ambientLight{0.1, 0.1, 0.1};
     Color                                  m_backgroundColor{0.05, 0.05, 0.08};
+    mutable std::vector<AABB>              m_cachedObjectBounds;
+    mutable bool                           m_boundsCacheValid{false};
 };
 
 } // namespace cg

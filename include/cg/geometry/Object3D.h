@@ -25,11 +25,18 @@ public:
     // chama intersectLocal e reconverte ponto (M) e normal ((M^-1)^T) para o mundo.
     bool intersect(const Ray& worldRay, double tMin, double tMax, HitRecord& rec) const;
 
+    // Caminho rápido para raios de sombra: evita reconverter ponto/normal para o mundo
+    bool occluded(const Ray& worldRay, double tMin, double maxDist) const;
+
     // Subclasses implementam apenas no espaço canônico local
     virtual bool intersectLocal(const Ray& localRay,
                                 double tMin,
                                 double tMax,
                                 HitRecord& localRec) const = 0;
+
+    virtual bool occludedLocal(const Ray& localRay,
+                               double tMin,
+                               double maxDist) const;
 
     virtual AABB        localBounds() const = 0;
     virtual const char* typeName() const = 0;

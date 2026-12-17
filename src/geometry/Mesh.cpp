@@ -373,8 +373,10 @@ bool Mesh::intersectLocal(const Ray& localRay,
         return false;
     }
 
-    bool   hitAnything = false;
-    double closestT    = tMax;
+    const TriangleIndices* bestTri  = nullptr;
+    double                 closestT = tMax;
+    double                 bestU    = 0.0;
+    double                 bestV    = 0.0;
 
     for (const auto& tri : m_triangles) {
         const Point3& p0 = m_vertices[tri.v0];
@@ -409,41 +411,93 @@ bool Mesh::intersectLocal(const Ray& localRay,
             continue;
         }
 
-        closestT    = t;
-        hitAnything = true;
+        closestT = t;
+        bestTri  = &tri;
+        bestU    = baryU;
+        bestV    = baryV;
+    }
 
-        const double baryW = 1.0 - baryU - baryV;
-        localRec.t         = t;
-        localRec.point     = localRay.at(t);
+    if (bestTri == nullptr) {
+        return false;
+    }
 
-        if (tri.hasUV) {
-            const UV& uv0 = m_uvs[tri.uv0];
-            const UV& uv1 = m_uvs[tri.uv1];
-            const UV& uv2 = m_uvs[tri.uv2];
-            localRec.u = baryW * uv0[0] + baryU * uv1[0] + baryV * uv2[0];
-            localRec.v = baryW * uv0[1] + baryU * uv1[1] + baryV * uv2[1];
-        } else {
-            localRec.u = baryU;
-            localRec.v = baryV;
+    const TriangleIndices& tri   = *bestTri;
+    const double           baryW = 1.0 - bestU - bestV;
+    localRec.t                   = closestT;
+    localRec.point               = localRay.at(closestT);
+
+    if (tri.hasUV) {
+        const UV& uv0 = m_uvs[tri.uv0];
+        const UV& uv1 = m_uvs[tri.uv1];
+        const UV& uv2 = m_uvs[tri.uv2];
+        localRec.u = baryW * uv0[0] + bestU * uv1[0] + bestV * uv2[0];
+        localRec.v = baryW * uv0[1] + bestU * uv1[1] + bestV * uv2[1];
+    } else {
+        localRec.u = bestU;
+        localRec.v = bestV;
+    }
+
+    const Vec3 e1         = m_vertices[tri.v1] - m_vertices[tri.v0];
+    const Vec3 e2         = m_vertices[tri.v2] - m_vertices[tri.v0];
+    const Vec3 geomNormal = cross(e1, e2).normalized();
+    if (tri.hasNormals) {
+        Vec3 interp = (m_normals[tri.n0] * baryW +
+                       m_normals[tri.n1] * bestU +
+                       m_normals[tri.n2] * bestV).normalized();
+        if (interp.lengthSquared() <= 1e-12) {
+            interp = geomNormal;
+        } else if (dot(interp, geomNormal) < 0.0) {
+            interp = -interp;
+        }
+        localRec.normal = interp;
+    } else {
+        localRec.normal = geomNormal;
+    }
+
+    return true;
+}
+
+bool Mesh::occludedLocal(const Ray& localRay,
+                         double tMin,
+                         double maxDist) const {
+    if (!m_localBounds.hit(localRay, tMin, maxDist)) {
+        return false;
+    }
+
+    for (const auto& tri : m_triangles) {
+        const Point3& p0 = m_vertices[tri.v0];
+        const Point3& p1 = m_vertices[tri.v1];
+        const Point3& p2 = m_vertices[tri.v2];
+
+        const Vec3   e1  = p1 - p0;
+        const Vec3   e2  = p2 - p0;
+        const Vec3   h   = cross(localRay.direction, e2);
+        const double det = dot(e1, h);
+
+        if (std::abs(det) < kMeshEps) {
+            continue;
         }
 
-        const Vec3 geomNormal = cross(e1, e2).normalized();
-        if (tri.hasNormals) {
-            Vec3 interp = (m_normals[tri.n0] * baryW +
-                           m_normals[tri.n1] * baryU +
-                           m_normals[tri.n2] * baryV).normalized();
-            if (interp.lengthSquared() <= 1e-12) {
-                interp = geomNormal;
-            } else if (dot(interp, geomNormal) < 0.0) {
-                interp = -interp;
-            }
-            localRec.normal = interp;
-        } else {
-            localRec.normal = geomNormal;
+        const double invDet = 1.0 / det;
+        const Vec3   s      = localRay.origin - p0;
+        const double baryU  = invDet * dot(s, h);
+        if (baryU < 0.0 || baryU > 1.0) {
+            continue;
+        }
+
+        const Vec3   q     = cross(s, e1);
+        const double baryV = invDet * dot(localRay.direction, q);
+        if (baryV < 0.0 || (baryU + baryV) > 1.0) {
+            continue;
+        }
+
+        const double t = invDet * dot(e2, q);
+        if (t >= tMin && t <= maxDist) {
+            return true;
         }
     }
 
-    return hitAnything;
+    return false;
 }
 
 Point3 Mesh::worldHighestPoint() const {

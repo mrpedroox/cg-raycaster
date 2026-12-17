@@ -7,9 +7,9 @@ namespace cg {
 
 namespace {
 
-uint8_t toByte(double channel) {
+inline uint8_t toByte(double channel) {
     const double clamped = clamp(channel, 0.0, 1.0);
-    return static_cast<uint8_t>(std::lround(clamped * 255.0));
+    return static_cast<uint8_t>(clamped * 255.0 + 0.5);
 }
 
 } // namespace
@@ -48,15 +48,22 @@ std::vector<uint8_t> ImageBuffer::toRGB8() const {
     return bytes;
 }
 
+void ImageBuffer::writeRGBA8(std::vector<uint8_t>& out) const {
+    const std::size_t n = m_pixels.size();
+    out.resize(n * 4u);
+    uint8_t* dst = out.data();
+    for (std::size_t i = 0; i < n; ++i) {
+        const Color& c = m_pixels[i];
+        dst[i * 4u + 0u] = toByte(c.r);
+        dst[i * 4u + 1u] = toByte(c.g);
+        dst[i * 4u + 2u] = toByte(c.b);
+        dst[i * 4u + 3u] = 255u;
+    }
+}
+
 std::vector<uint8_t> ImageBuffer::toRGBA8() const {
     std::vector<uint8_t> bytes;
-    bytes.reserve(m_pixels.size() * 4);
-    for (const Color& c : m_pixels) {
-        bytes.push_back(toByte(c.r));
-        bytes.push_back(toByte(c.g));
-        bytes.push_back(toByte(c.b));
-        bytes.push_back(255);
-    }
+    writeRGBA8(bytes);
     return bytes;
 }
 

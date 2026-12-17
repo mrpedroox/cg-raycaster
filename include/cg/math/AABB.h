@@ -8,6 +8,25 @@
 
 namespace cg {
 
+struct RayAccel {
+    Point3 origin;
+    double invDir[3]{0.0, 0.0, 0.0};
+    bool   parallel[3]{false, false, false};
+
+    explicit RayAccel(const Ray& r) : origin(r.origin) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const double d = r.direction[axis];
+            if (std::abs(d) < 1e-12) {
+                parallel[axis] = true;
+                invDir[axis]   = 0.0;
+            } else {
+                parallel[axis] = false;
+                invDir[axis]   = 1.0 / d;
+            }
+        }
+    }
+};
+
 struct AABB {
     Point3 min{INF, INF, INF};
     Point3 max{-INF, -INF, -INF};
@@ -40,6 +59,36 @@ struct AABB {
 
     bool isStrictlyInFirstOctant() const {
         return isValid() && min.x > 0.0 && min.y > 0.0 && min.z > 0.0;
+    }
+
+    bool hit(const RayAccel& ra, double tMin, double tMax, double* outTEntry = nullptr) const {
+        if (!isValid()) {
+            return false;
+        }
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const double o = ra.origin[axis];
+            if (ra.parallel[axis]) {
+                if (o < min[axis] || o > max[axis]) {
+                    return false;
+                }
+                continue;
+            }
+            const double invD = ra.invDir[axis];
+            double t0 = (min[axis] - o) * invD;
+            double t1 = (max[axis] - o) * invD;
+            if (invD < 0.0) {
+                std::swap(t0, t1);
+            }
+            tMin = t0 > tMin ? t0 : tMin;
+            tMax = t1 < tMax ? t1 : tMax;
+            if (tMax < tMin) {
+                return false;
+            }
+        }
+        if (outTEntry != nullptr) {
+            *outTEntry = tMin;
+        }
+        return true;
     }
 
     bool hit(const Ray& ray, double tMin, double tMax) const {

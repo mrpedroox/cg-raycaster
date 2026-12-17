@@ -248,6 +248,7 @@ int GuiApp::run(int smokeTestFrames,
     }
 
     loadScene(SceneId::StreetNightV2);
+    updateRenderIfNeeded();
 
     int  frameCounter  = 0;
     auto prevFrameTime = std::chrono::steady_clock::now();
@@ -260,13 +261,13 @@ int GuiApp::run(int smokeTestFrames,
         prevFrameTime    = now;
 
         handleKeyboardNavigation(dt);
-        updateRenderIfNeeded();
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
         drawMainUi();
+        updateRenderIfNeeded();
 
         ImGui::Render();
         int fbWidth  = 0;
@@ -595,6 +596,7 @@ void GuiApp::loadScene(SceneId id) {
     m_spotTargets.clear();
     m_createdLightCount     = 0;
     m_forceOpenFocusedLight = false;
+    m_lastPreviewRenderMs   = 0;
 
     m_scene              = FinalScene::build(id, &m_camera);
     m_sceneDefaultCamera = m_camera;
@@ -876,6 +878,9 @@ void GuiApp::markSceneDirty(bool interactiveMove) {
 void GuiApp::updateRenderIfNeeded() {
     const auto now = std::chrono::steady_clock::now();
 
+    const bool holdingInput = m_isDraggingObject || m_isDraggingCamera || m_isNavigatingKeyboard ||
+                              (ImGui::GetCurrentContext() != nullptr && ImGui::IsAnyItemActive());
+
     bool shouldRenderPreview = false;
     bool shouldRenderFull    = false;
 
@@ -886,9 +891,13 @@ void GuiApp::updateRenderIfNeeded() {
             shouldRenderFull = true;
         }
     } else if (m_isPreviewFrame) {
-        const auto idleMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastInteractionTime).count();
-        if (idleMs >= 150) {
-            shouldRenderFull = true;
+        if (holdingInput) {
+            m_lastInteractionTime = now;
+        } else {
+            const auto idleMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastInteractionTime).count();
+            if (idleMs >= 140) {
+                shouldRenderFull = true;
+            }
         }
     }
 
@@ -898,12 +907,13 @@ void GuiApp::updateRenderIfNeeded() {
 
     RenderConfig cfg;
     if (shouldRenderPreview) {
-        const double aspect = static_cast<double>(m_targetHeight) / static_cast<double>(std::max(1, m_targetWidth));
-        cfg.width           = 280;
-        cfg.height          = std::max(140, static_cast<int>(std::lround(280.0 * aspect)));
-        cfg.samplesPerAxis  = 1;
-        cfg.enableShadows   = m_enableShadows;
-        m_isPreviewFrame    = true;
+        const double aspect   = static_cast<double>(m_targetHeight) / static_cast<double>(std::max(1, m_targetWidth));
+        const int    previewW = (m_lastPreviewRenderMs > 16) ? 220 : 280;
+        cfg.width             = previewW;
+        cfg.height            = std::max(120, static_cast<int>(std::lround(static_cast<double>(previewW) * aspect)));
+        cfg.samplesPerAxis    = 1;
+        cfg.enableShadows     = m_enableShadows;
+        m_isPreviewFrame      = true;
     } else {
         cfg.width          = m_targetWidth;
         cfg.height         = m_targetHeight;
@@ -916,6 +926,9 @@ void GuiApp::updateRenderIfNeeded() {
     m_lastBuffer   = m_renderer.render(m_scene, m_camera, cfg);
     const auto t1  = std::chrono::steady_clock::now();
     m_lastRenderMs = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    if (shouldRenderPreview) {
+        m_lastPreviewRenderMs = m_lastRenderMs;
+    }
 
     uploadBufferToTexture(m_lastBuffer);
     m_dirty          = false;
@@ -923,16 +936,16 @@ void GuiApp::updateRenderIfNeeded() {
 }
 
 void GuiApp::uploadBufferToTexture(const ImageBuffer& buffer) {
-    const std::vector<uint8_t> rgba = buffer.toRGBA8();
+    buffer.writeRGBA8(m_rgbaScratch);
     glBindTexture(GL_TEXTURE_2D, m_glTexture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
     if (buffer.width() != m_texWidth || buffer.height() != m_texHeight) {
         m_texWidth  = buffer.width();
         m_texHeight = buffer.height();
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_texWidth, m_texHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_texWidth, m_texHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, m_rgbaScratch.data());
     } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texWidth, m_texHeight, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_texWidth, m_texHeight, GL_RGBA, GL_UNSIGNED_BYTE, m_rgbaScratch.data());
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -940,6 +953,7 @@ void GuiApp::uploadBufferToTexture(const ImageBuffer& buffer) {
 
 void GuiApp::handleKeyboardNavigation(double dtSeconds) {
     if (ImGui::GetIO().WantTextInput) {
+        m_isNavigatingKeyboard = false;
         return;
     }
 
@@ -961,6 +975,7 @@ void GuiApp::handleKeyboardNavigation(double dtSeconds) {
     if (ImGui::IsKeyDown(ImGuiKey_Z))          { m_camera.roll(-stepRot); moved = true; }
     if (ImGui::IsKeyDown(ImGuiKey_X))          { m_camera.roll(stepRot); moved = true; }
 
+    m_isNavigatingKeyboard = moved;
     if (moved) {
         syncCameraInputsFromCamera();
         markSceneDirty(true);
@@ -1058,6 +1073,7 @@ void GuiApp::drawTopHeaderBar() {
     }
     ImGui::SameLine(0.0f, 6.0f);
     if (ImGui::Checkbox("Sombras", &m_enableShadows)) {
+        m_lastPreviewRenderMs = 0;
         markSceneDirty(false);
     }
 
@@ -1151,7 +1167,7 @@ void GuiApp::drawViewportCanvas(float height) {
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     if (m_texWidth > 0 && m_texHeight > 0 && avail.x > 8.0f && avail.y > 8.0f) {
-        const float imgAspect   = static_cast<float>(m_texWidth) / static_cast<float>(m_texHeight);
+        const float imgAspect   = static_cast<float>(m_targetWidth) / static_cast<float>(std::max(1, m_targetHeight));
         const float availAspect = avail.x / avail.y;
 
         ImVec2 drawSize = avail;
@@ -1239,7 +1255,9 @@ void GuiApp::drawViewportCanvas(float height) {
                     const Point3 c    = aabbCenter(b);
                     const double dist = std::max(1.0, -dot(c - m_camera.eye(), m_camera.back()));
                     const double winH = m_camera.ymax() - m_camera.ymin();
-                    const double unitsPerPx = (winH * dist) / (m_camera.focalDistance() * std::max(1.0f, imgH));
+                    const double unitsPerPx = (m_camera.projection() == ProjectionType::Perspective)
+                        ? (winH * dist) / (m_camera.focalDistance() * std::max(1.0f, imgH))
+                        : winH / std::max(1.0f, imgH);
 
                     Vec3 worldMove(0.0, 0.0, 0.0);
                     if (ctrlDown) {
@@ -1255,7 +1273,11 @@ void GuiApp::drawViewportCanvas(float height) {
                     }
                     const Vec3 localMove = Transform(parentWorld.inverse()).transformVector(worldMove);
                     target->setTransform(Transform::translate(localMove.x, localMove.y, localMove.z) * target->transform());
-                    refreshAllCompositeBounds();
+                    if (target != rootObj) {
+                        if (auto* comp = dynamic_cast<CompositeObject*>(rootObj)) {
+                            comp->refreshBounds();
+                        }
+                    }
                     syncObjectInputsFromSelection();
                     revalidateFirstOctant();
                     markSceneDirty(true);
