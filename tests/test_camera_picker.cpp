@@ -186,8 +186,8 @@ void testPicker() {
     CHECK(centerPick.record.material != nullptr);
     CHECK(centerPick.record.point.x > 0.0 && centerPick.record.point.y > 0.0 && centerPick.record.point.z > 0.0);
 
-    // Canto superior esquerdo mira o fundo
-    const cg::PickResult missPick = cg::Picker::pick(5, 5, W, H, cam, scene);
+    // Faixa de céu noturno à esquerda (entre o beiral do Pos Ronda e o telhado da casa ao fundo) mira o fundo
+    const cg::PickResult missPick = cg::Picker::pick(30, 210, W, H, cam, scene);
     CHECK(!missPick.hit);
 
     // Fora dos limites retorna hit = false

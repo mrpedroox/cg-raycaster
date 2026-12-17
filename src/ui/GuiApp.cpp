@@ -1022,7 +1022,7 @@ void GuiApp::drawTopHeaderBar() {
     ImGui::SameLine(0.0f, 5.0f);
 
     const auto& sceneDesc = FinalScene::catalog().front();
-    ImGui::Text("Rua Interditada • Tung Tung Sahur");
+    ImGui::Text("Pos Ronda Noturno • Tung Tung Sahur");
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s\n%s", sceneDesc.title, sceneDesc.description);
     }

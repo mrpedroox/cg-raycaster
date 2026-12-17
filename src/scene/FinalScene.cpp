@@ -1,6 +1,9 @@
 #include "cg/scene/FinalScene.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -43,219 +46,325 @@ std::shared_ptr<Material> makeCustomMaterial(std::string name,
     return m;
 }
 
-// Material com ka elevado para simular lâmpadas/LEDs acesos no modelo de Phong
+// Material com ka elevado para simular lâmpadas acesas no modelo de Phong
 std::shared_ptr<Material> makeGlowingLedMaterial(std::string name, const Color& ledColor) {
     return makeCustomMaterial(
         std::move(name),
-        Color(ledColor.r * 3.8, ledColor.g * 3.8, ledColor.b * 3.8),
+        Color(ledColor.r * 5.2, ledColor.g * 5.2, ledColor.b * 5.2),
         ledColor,
-        Color(0.9, 0.9, 0.9),
+        Color(0.95, 0.95, 0.90),
         64.0
     );
 }
 
-// Gera e salva textura listrada amarela/preta de "RUA INTERDITADA" em assets/textures/hazard_stripes.ppm
-std::string ensureHazardStripeTexture() {
-    const std::string relPath  = "textures/hazard_stripes.ppm";
-    const std::string resolved = ImageTexture::resolveAssetPath(relPath);
-    if (std::filesystem::exists(resolved)) {
-        return resolved;
+// Hash determinístico [0, 1] para ruído procedural de cascalho, concreto e madeira
+double hash2D(int x, int y, uint32_t seed) {
+    uint32_t h = static_cast<uint32_t>(x) * 374761393u +
+                 static_cast<uint32_t>(y) * 668265263u +
+                 seed * 2147483647u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h = h ^ (h >> 16u);
+    return static_cast<double>(h & 0xFFFFu) / 65535.0;
+}
+
+// Glifos 5x7 em caixa alta para a placa "PENTUNGAN / POS RONDA"
+std::array<uint8_t, 7> glyph5x7(char c) {
+    switch (c) {
+        case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+        case 'D': return {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E};
+        case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
+        case 'G': return {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E};
+        case 'N': return {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
+        case 'O': return {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
+        case 'P': return {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10};
+        case 'R': return {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11};
+        case 'S': return {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E};
+        case 'T': return {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
+        case 'U': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
+        default:  return {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
     }
+}
 
-#ifdef CG_ASSETS_DIR
-    const std::filesystem::path target = std::filesystem::path(CG_ASSETS_DIR) / relPath;
-#else
-    const std::filesystem::path target = std::filesystem::path("assets") / relPath;
-#endif
-
-    const int   W = 256;
-    const int   H = 128;
-    ImageBuffer buf(W, H);
-    for (int y = 0; y < H; ++y) {
-        for (int x = 0; x < W; ++x) {
-            const bool border = (x < 6 || x >= W - 6 || y < 6 || y >= H - 6);
-            if (border) {
-                buf.setPixel(x, y, Color(0.10, 0.10, 0.12));
-                continue;
-            }
-            const int stripe = ((x + y) / 22) & 1;
-            if (stripe == 0) {
-                buf.setPixel(x, y, Color(0.96, 0.76, 0.08)); // Amarelo alerta viário
-            } else {
-                buf.setPixel(x, y, Color(0.10, 0.10, 0.12)); // Preto fosco
+void drawTextLine(ImageBuffer& buf,
+                  const std::string& text,
+                  int startX,
+                  int startY,
+                  int cellW,
+                  int cellH,
+                  const Color& fg) {
+    for (std::size_t idx = 0; idx < text.size(); ++idx) {
+        const auto rows  = glyph5x7(text[idx]);
+        const int  baseX = startX + static_cast<int>(idx) * (6 * cellW);
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < 5; ++c) {
+                if ((rows[static_cast<std::size_t>(r)] & (1u << (4 - c))) == 0) {
+                    continue;
+                }
+                for (int dy = 0; dy < cellH; ++dy) {
+                    for (int dx = 0; dx < cellW; ++dx) {
+                        const int px = baseX + c * cellW + dx;
+                        const int py = startY + r * cellH + dy;
+                        if (px >= 0 && px < buf.width() && py >= 0 && py < buf.height()) {
+                            buf.setPixel(px, py, fg);
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+// Gera textura da placa "PENTUNGAN / POS RONDA" (e salva em assets/textures/pos_ronda_sign.ppm)
+std::shared_ptr<ImageTexture> makePosRondaSignTexture() {
+    const int   W = 512;
+    const int   H = 192;
+    ImageBuffer buf(W, H);
+
+    const Color bgBase(0.065, 0.062, 0.068);
+    const Color borderCol(0.86, 0.80, 0.64);
+    const Color outerCol(0.14, 0.10, 0.07);
+    const Color textCol(0.96, 0.89, 0.66);
+
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const bool outer = (x < 6 || x >= W - 6 || y < 6 || y >= H - 6);
+            if (outer) {
+                buf.setPixel(x, y, outerCol);
+                continue;
+            }
+            const bool frame = (x < 12 || x >= W - 12 || y < 12 || y >= H - 12);
+            if (frame) {
+                buf.setPixel(x, y, borderCol);
+                continue;
+            }
+            const double grain = (hash2D(x / 2, y / 2, 11u) - 0.5) * 0.025;
+            buf.setPixel(x, y, clampColor(Color(bgBase.r + grain, bgBase.g + grain, bgBase.b + grain)));
+        }
+    }
+
+    drawTextLine(buf, "PENTUNGAN", 40, 26, 8, 9, textCol);
+    drawTextLine(buf, "POS RONDA", 40, 104, 8, 9, textCol);
+
+#ifdef CG_ASSETS_DIR
+    const std::filesystem::path target = std::filesystem::path(CG_ASSETS_DIR) / "textures/pos_ronda_sign.ppm";
+#else
+    const std::filesystem::path target = std::filesystem::path("assets/textures/pos_ronda_sign.ppm");
+#endif
     ImageWriter::savePPM(target.string(), buf, true);
-    return target.string();
+    return std::make_shared<ImageTexture>(buf, true);
 }
 
-// Constrói um cone de trânsito completo (CompositeObject): base quadrada + corpo laranja + faixa refletiva branca
-std::shared_ptr<CompositeObject> makeTrafficCone(uint32_t& nextId,
-                                                 const std::string& name,
-                                                 const Point3& baseCenterOnGround,
-                                                 const std::shared_ptr<const Material>& rubberMat,
-                                                 const std::shared_ptr<const Material>& orangeMat,
-                                                 const std::shared_ptr<const Material>& whiteReflectiveMat,
-                                                 const Transform& extraLocalTransform = Transform::identity()) {
-    const Transform rootT =
-        Transform::translate(baseCenterOnGround.x, baseCenterOnGround.y, baseCenterOnGround.z) *
-        extraLocalTransform;
+// Textura procedural de tábuas verticais de madeira para a parede do Pos Ronda
+std::shared_ptr<ImageTexture> makeWoodPlankTexture() {
+    const int   W = 256;
+    const int   H = 256;
+    ImageBuffer buf(W, H);
 
-    auto coneGroup = std::make_shared<CompositeObject>(nextId++, name, rootT);
-
-    // Base quadrada de borracha preta apoiada em y_local = 0
-    coneGroup->addChild(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, name + "_Base_Borracha", rubberMat,
-        0.58, 0.07, 0.58,
-        Transform::translate(0.0, 0.035, 0.0)
-    )));
-
-    // Tronco inferior laranja
-    coneGroup->addChild(std::make_shared<Cone>(Cone::frustum(
-        nextId++, name + "_Corpo_Inferior", orangeMat,
-        Transform::translate(0.0, 0.25, 0.0),
-        0.22, 0.135, 0.36, true, false
-    )));
-
-    // Faixa refletiva branca central
-    coneGroup->addChild(std::make_shared<Cone>(Cone::frustum(
-        nextId++, name + "_Faixa_Refletiva", whiteReflectiveMat,
-        Transform::translate(0.0, 0.515, 0.0),
-        0.135, 0.090, 0.17, false, false
-    )));
-
-    // Ponta superior laranja
-    coneGroup->addChild(std::make_shared<Cone>(Cone::frustum(
-        nextId++, name + "_Topo_Cone", orangeMat,
-        Transform::translate(0.0, 0.70, 0.0),
-        0.090, 0.032, 0.20, false, true
-    )));
-
-    return coneGroup;
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const int    plankIdx   = x / 32;
+            const int    inPlank    = x % 32;
+            const bool   seam       = (inPlank == 0 || inPlank == 31);
+            const double plankShade = 0.88 + 0.22 * hash2D(plankIdx, 0, 31u);
+            const double streak     = 0.94 + 0.12 * std::sin(static_cast<double>(x) * 0.65 +
+                                                             hash2D(x, y / 12, 47u) * 3.0);
+            const double fine       = (hash2D(x, y / 4, 59u) - 0.5) * 0.05;
+            double       k          = plankShade * streak + fine;
+            if (seam) {
+                k *= 0.35;
+            }
+            const Color col(0.56 * k, 0.34 * k, 0.17 * k);
+            buf.setPixel(x, y, clampColor(col));
+        }
+    }
+    return std::make_shared<ImageTexture>(buf, true);
 }
 
-// Constrói um poste de iluminação urbana (CompositeObject): pedestal + mastro + braço + cúpula cônica + bulbo esférico
-std::shared_ptr<CompositeObject> makeStreetLampPost(uint32_t& nextId,
-                                                    const std::string& name,
-                                                    const Point3& baseOnSidewalk,
-                                                    double armReachPositiveX,
-                                                    const std::shared_ptr<const Material>& poleMat,
-                                                    const std::shared_ptr<const Material>& hoodMat,
-                                                    const std::shared_ptr<const Material>& bulbMat) {
+// Textura procedural de cascalho/terra noturna para a rua fora da varanda
+std::shared_ptr<ImageTexture> makeGravelTexture() {
+    const int   W = 512;
+    const int   H = 512;
+    ImageBuffer buf(W, H);
+
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const double coarse = hash2D(x / 6, y / 6, 71u);
+            const double med    = hash2D(x / 2, y / 2, 83u);
+            const double fine   = hash2D(x, y, 97u);
+            const double pebble = (fine > 0.86) ? 0.18 : 0.0;
+            const double val    = 0.20 + 0.14 * coarse + 0.12 * med + 0.08 * fine + pebble;
+            const Color  col(val * 1.05, val * 0.84, val * 0.62);
+            buf.setPixel(x, y, clampColor(col));
+        }
+    }
+    return std::make_shared<ImageTexture>(buf, true);
+}
+
+// Textura procedural de concreto desgastado para o piso da varanda do Pos Ronda
+std::shared_ptr<ImageTexture> makeConcreteTexture() {
+    const int   W = 256;
+    const int   H = 256;
+    ImageBuffer buf(W, H);
+
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const double patch = hash2D(x / 16, y / 16, 113u);
+            const double med   = hash2D(x / 4, y / 4, 127u);
+            const double fine  = hash2D(x, y, 139u);
+            double       val   = 0.56 + 0.08 * (patch - 0.5) + 0.06 * (med - 0.5) + 0.05 * (fine - 0.5);
+            // Leve junta de dilatação no piso
+            if (std::abs(x - 128) <= 1) {
+                val *= 0.72;
+            }
+            const Color col(val * 1.02, val * 0.96, val * 0.86);
+            buf.setPixel(x, y, clampColor(col));
+        }
+    }
+    return std::make_shared<ImageTexture>(buf, true);
+}
+
+// Textura procedural de telha ondulada (zinco/fibrocimento) para o beiral e casas ao fundo
+std::shared_ptr<ImageTexture> makeCorrugatedRoofTexture() {
+    const int   W = 256;
+    const int   H = 256;
+    ImageBuffer buf(W, H);
+
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const double wave  = 0.5 + 0.5 * std::sin(static_cast<double>(x) * (2.0 * PI / 16.0));
+            const double rust  = (hash2D(x / 4, y / 8, 151u) - 0.5) * 0.08;
+            const double shade = 0.52 + 0.48 * wave + rust;
+            const Color  col(0.42 * shade, 0.27 * shade, 0.18 * shade);
+            buf.setPixel(x, y, clampColor(col));
+        }
+    }
+    return std::make_shared<ImageTexture>(buf, true);
+}
+
+// Constrói o poste de iluminação esquerdo com braço curvado/angulado, tirante (Quatérnio) e cúpula cônica
+std::shared_ptr<CompositeObject> makePosRondaStreetLamp(uint32_t& nextId,
+                                                        const std::string& name,
+                                                        const Point3& baseOnRoad,
+                                                        const std::shared_ptr<const Material>& poleMat,
+                                                        const std::shared_ptr<const Material>& hoodMat,
+                                                        const std::shared_ptr<const Material>& bulbMat) {
     auto post = std::make_shared<CompositeObject>(
         nextId++,
         name,
-        Transform::translate(baseOnSidewalk.x, baseOnSidewalk.y, baseOnSidewalk.z)
+        Transform::translate(baseOnRoad.x, baseOnRoad.y, baseOnRoad.z)
     );
 
-    // Pedestal cilíndrico na calçada (y_local in [0, 0.36])
+    // Pedestal discreto no chão
     post->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-        nextId++, name + "_Pedestal", poleMat,
-        Transform::translate(0.0, 0.18, 0.0),
-        0.22, 0.36
+        nextId++, name + "_Base", poleMat,
+        Transform::translate(0.0, 0.09, 0.0),
+        0.10, 0.18
     )));
 
-    // Mastro vertical principal (y_local in [0.36, 4.76])
+    // Mastro vertical fino (y_local in [0.18, 2.74])
     post->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-        nextId++, name + "_Mastro_Vertical", poleMat,
-        Transform::translate(0.0, 2.56, 0.0),
-        0.095, 4.40
+        nextId++, name + "_Mastro", poleMat,
+        Transform::translate(0.0, 1.46, 0.0),
+        0.048, 2.56
     )));
 
-    // Braço horizontal avançando sobre o asfalto
-    const double armLen = std::abs(armReachPositiveX);
-    const double signX  = (armReachPositiveX >= 0.0) ? 1.0 : -1.0;
+    // Pescoço inclinado para -X (como na imagem de referência)
     post->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-        nextId++, name + "_Braco_Horizontal", poleMat,
-        Transform::translate(signX * 0.5 * armLen, 4.68, 0.0) *
-            Transform::rotateZ(degToRad(90.0)),
-        0.065, armLen
+        nextId++, name + "_Pescoco_Inclinado", poleMat,
+        Transform::translate(-0.17, 2.97, 0.0) * Transform::rotateZ(degToRad(34.0)),
+        0.044, 0.62
     )));
 
-    // Cúpula cônica da luminária (Cone / Frustum)
+    // Braço superior estendendo-se para -X até a luminária
+    post->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+        nextId++, name + "_Braco_Topo", poleMat,
+        Transform::translate(-0.56, 3.22, 0.0) * Transform::rotateZ(degToRad(84.0)),
+        0.036, 0.56
+    )));
+
+    // Tirante diagonal (mão-francesa) rotacionado via Quatérnio em eixo arbitrário (item 1.4.2)
+    post->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+        nextId++, name + "_Tirante_Quaternio", poleMat,
+        Transform::translate(-0.32, 2.96, 0.0) *
+            Transform::rotateArbitraryAxis(Point3(0.0, 0.0, 0.0), Vec3(0.05, 0.0, 1.0), degToRad(56.0)),
+        0.024, 0.72
+    )));
+
+    // Cúpula cônica larga da luminária (Cone / Frustum)
     post->addChild(std::make_shared<Cone>(Cone::frustum(
-        nextId++, name + "_Cupula_Spot", hoodMat,
-        Transform::translate(armReachPositiveX, 4.54, 0.0),
-        0.40, 0.12, 0.32, false, true
+        nextId++, name + "_Cupula", hoodMat,
+        Transform::translate(-0.82, 3.08, 0.0),
+        0.34, 0.075, 0.17, false, true
     )));
 
-    // Lâmpada esférica interna brilhante (Sphere)
+    // Lâmpada esférica quente brilhante (Sphere)
     post->addChild(std::make_shared<Sphere>(
-        nextId++, name + "_Bulbo_Esfera", bulbMat,
-        Transform::translate(armReachPositiveX, 4.40, 0.0),
-        0.15
+        nextId++, name + "_Bulbo_Quente", bulbMat,
+        Transform::translate(-0.82, 2.96, 0.0),
+        0.135
     ));
 
     return post;
 }
 
-// Constrói uma casa com telhado .obj, porta, janela acesa e fita de LEDs no beiral
-std::shared_ptr<CompositeObject> makeHouseWithLed(uint32_t& nextId,
-                                                  const std::string& name,
-                                                  const Point3& groundCenter,
-                                                  const std::shared_ptr<const Material>& wallMat,
-                                                  const std::shared_ptr<const Material>& roofMat,
-                                                  const std::shared_ptr<const Material>& doorMat,
-                                                  const std::shared_ptr<const Material>& windowGlowMat,
-                                                  const std::shared_ptr<const Material>& ledBulbMat) {
+// Constrói cabana/warung rústico ao fundo com telhado .obj
+std::shared_ptr<CompositeObject> makeRusticBackHouse(uint32_t& nextId,
+                                                     const std::string& name,
+                                                     const Point3& groundCenter,
+                                                     double bodyW,
+                                                     double bodyH,
+                                                     double bodyD,
+                                                     bool openPorchFront,
+                                                     const std::shared_ptr<const Material>& wallMat,
+                                                     const std::shared_ptr<const Material>& darkInteriorMat,
+                                                     const std::shared_ptr<const Material>& roofMat,
+                                                     const std::shared_ptr<const Material>& postMat) {
     auto house = std::make_shared<CompositeObject>(
         nextId++,
         name,
         Transform::translate(groundCenter.x, groundCenter.y, groundCenter.z)
     );
 
-    // Corpo de alvenaria da casa (3.2 x 2.2 x 3.0 -> y_local in [0, 2.2])
-    house->addChild(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, name + "_Paredes", wallMat,
-        3.20, 2.20, 3.00,
-        Transform::translate(0.0, 1.10, 0.0)
-    )));
+    if (openPorchFront) {
+        // Parede de fundo recuada (varanda aberta na frente como na casa da esquerda da foto)
+        house->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, name + "_Parede_Fundo", wallMat,
+            bodyW, bodyH, bodyD * 0.45,
+            Transform::translate(0.0, 0.5 * bodyH, -0.28 * bodyD)
+        )));
+        // Pilares frontais de madeira
+        const double px[3] = {-0.46 * bodyW, 0.0, 0.46 * bodyW};
+        for (int i = 0; i < 3; ++i) {
+            house->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+                nextId++, name + "_Pilar_" + std::to_string(i + 1), postMat,
+                Transform::translate(px[i], 0.5 * bodyH, 0.42 * bodyD),
+                0.055, bodyH
+            )));
+        }
+    } else {
+        // Corpo fechado de madeira com vão de porta escuro
+        house->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, name + "_Paredes", wallMat,
+            bodyW, bodyH, bodyD,
+            Transform::translate(0.0, 0.5 * bodyH, 0.0)
+        )));
+        house->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, name + "_Porta_Escura", darkInteriorMat,
+            0.55, 1.15, 0.08,
+            Transform::translate(-0.22 * bodyW, 0.58, 0.5 * bodyD + 0.02)
+        )));
+    }
 
-    // Telhado de duas águas carregado de arquivo Wavefront .obj (Item 1.3.1 Malha .obj!)
-    // house_roof.obj tem [-1,1] x [-0.5,0.5] x [-1,1]; rotacionado 90° em Y para a fachada
-    // triangular (oitão com LEDs) olhar diretamente para a rua (-X)!
+    // Telhado de duas águas carregado de Wavefront .obj (Item 1.3.1)
     const Transform roofT =
-        Transform::translate(0.0, 2.78, 0.0) *
-        Transform::rotateY(degToRad(90.0)) *
-        Transform::scale(1.68, 1.16, 1.76);
+        Transform::translate(0.0, bodyH + 0.36, 0.05) *
+        Transform::scale(0.58 * bodyW, 0.78, 0.64 * bodyD);
     house->addChild(std::make_shared<Mesh>(Mesh::loadOBJ(
         nextId++, name + "_Telhado_OBJ", roofMat,
         "models/house_roof.obj",
         false,
         roofT
     )));
-
-    // Porta voltada para a rua (face -X em x_local = -1.62)
-    house->addChild(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, name + "_Porta", doorMat,
-        0.08, 1.32, 0.68,
-        Transform::translate(-1.61, 0.66, -0.35)
-    )));
-
-    // Janela acesa ao lado da porta (face -X)
-    house->addChild(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, name + "_Janela_Acesa", windowGlowMat,
-        0.08, 0.68, 0.82,
-        Transform::translate(-1.61, 1.35, 0.68)
-    )));
-
-    // Fita de bulbos de LED acompanhando as duas águas do beiral frontal (-X), igual ao desenho do Vinicius!
-    const int numLedsPerSide = 5;
-    for (int side = -1; side <= 1; side += 2) {
-        for (int k = 0; k < numLedsPerSide; ++k) {
-            const double t  = static_cast<double>(k) / static_cast<double>(numLedsPerSide - 1);
-            const double lz = side * (0.18 + t * 1.42);
-            const double ly = 3.34 - t * 1.10;
-            house->addChild(std::make_shared<Sphere>(
-                nextId++,
-                name + "_LED_" + (side < 0 ? "Esq_" : "Dir_") + std::to_string(k + 1),
-                ledBulbMat,
-                Transform::translate(-1.74, ly, lz),
-                0.075
-            ));
-        }
-    }
 
     return house;
 }
@@ -265,8 +374,8 @@ std::shared_ptr<CompositeObject> makeHouseWithLed(uint32_t& nextId,
 const std::vector<SceneDescriptor>& FinalScene::catalog() {
     static const std::vector<SceneDescriptor> kCatalog = {
         {SceneId::StreetNightV2, "sahur",
-         "Rua Interditada Noturna (Tung Tung Sahur)",
-         "Cenario tematico no 1o octante: rua interditada com postes Spot, cones, cavalete UV, casas com telhado .obj e LEDs, placa PARE cisalhada, casa espelhada, lua e Tung Tung Tung Sahur."}
+         "Pos Ronda Noturno (Tung Tung Sahur)",
+         "Cenario noturno do Pos Ronda no 1o octante: varanda de concreto, parede de madeira com janela gradeada, placa PENTUNGAN POS RONDA, banco ripado, telhado de caibros, poste com SpotLight, casas .obj ao fundo e Tung Tung Tung Sahur."}
     };
     return kCatalog;
 }
@@ -279,7 +388,7 @@ bool FinalScene::parseSlug(const std::string& slug, SceneId& outId) {
         }
     }
     if (slug == "street-v2" || slug == "v2" || slug == "street" ||
-        slug == "rua" || slug == "final" || slug == "default") {
+        slug == "rua" || slug == "final" || slug == "default" || slug == "pos-ronda") {
         outId = SceneId::StreetNightV2;
         return true;
     }
@@ -291,62 +400,58 @@ Scene FinalScene::build(SceneId /*id*/, Camera* outDefaultCamera) {
 }
 
 // ==============================================================================
-// CENÁRIO ÚNICO: RUA INTERDITADA NOTURNA COM TUNG TUNG SAHUR
-//     Cada transformação do edital está aplicada a um objeto que faz sentido na rua:
-//     - Translação: todos os objetos            - Rotação Z: braços dos postes
-//     - Quatérnio: cone derrubado (eixo arbitr.) - Escala: telhados .obj / copas
-//     - Cisalhamento: placa PARE entortada       - Espelho: Casa 2 = reflexo da Casa 1
+// CENÁRIO ÚNICO: POS RONDA NOTURNO COM TUNG TUNG SAHUR
+//     Cada transformação do edital aplicada a um objeto temático da cena:
+//     - Translação: todos os objetos            - Rotação X/Y/Z: telhado, braço do poste
+//     - Quatérnio: tirante diagonal do poste    - Escala: telhados .obj das casas ao fundo
+//     - Cisalhamento: estaca de cerca inclinada - Espelho: casa distante espelhada
 // ==============================================================================
 Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
     uint32_t nextId = 2000;
     Scene    scene;
-    scene.setAmbientLight(Color(0.15, 0.17, 0.24));
-    scene.setBackgroundColor(Color(0.025, 0.035, 0.08));
+    scene.setAmbientLight(Color(0.16, 0.12, 0.08));
+    scene.setBackgroundColor(Color(0.032, 0.025, 0.020));
 
-    // ---------------- Materiais ----------------
-    const auto asphaltChecker = std::make_shared<CheckerTexture>(
-        Color(0.17, 0.18, 0.21), Color(0.14, 0.15, 0.18), 16.0, 32.0, false);
-    const auto asphaltMat = MaterialLibrary::makeTexturedMaterial(
-        asphaltChecker, "Asfalto_Texturizado", Color(0.10, 0.10, 0.12), 16.0);
-    const auto sidewalkMat = makeCustomMaterial(
-        "Concreto_Calcada", Color(0.22, 0.22, 0.24), Color(0.56, 0.57, 0.60), Color(0.04, 0.04, 0.04), 8.0);
-    const auto yellowLaneMat = makeCustomMaterial(
-        "Faixa_Amarela", Color(0.30, 0.24, 0.04), Color(0.95, 0.78, 0.12), Color(0.20, 0.20, 0.15), 16.0);
-    const auto steelMat = makeCustomMaterial(
-        "Aco_Escovado", Color(0.18, 0.20, 0.24), Color(0.36, 0.40, 0.46), Color(0.75, 0.78, 0.85), 96.0);
-    const auto goldHoodMat  = MaterialLibrary::makePolishedGold("Metal_Cupula");
-    const auto warmBulbMat  = makeGlowingLedMaterial("Bulbo_Quente", Color(1.0, 0.92, 0.68));
-    const auto rubberMat    = makeCustomMaterial(
-        "Borracha_Preta", Color(0.06, 0.06, 0.07), Color(0.12, 0.12, 0.14), Color(0.05, 0.05, 0.05), 8.0);
-    const auto coneOrangeMat = makeCustomMaterial(
-        "Plastico_Laranja", Color(0.25, 0.09, 0.02), Color(0.96, 0.36, 0.05), Color(0.85, 0.85, 0.85), 56.0);
-    const auto reflectiveMat = makeCustomMaterial(
-        "Faixa_Refletiva", Color(0.35, 0.35, 0.38), Color(0.95, 0.96, 0.98), Color(1.0, 1.0, 1.0), 80.0);
-    const std::string hazardPath = ensureHazardStripeTexture();
-    const auto hazardSignMat = MaterialLibrary::makeTexturedMaterial(
-        std::make_shared<ImageTexture>(hazardPath, true), "Placa_Listrada_UV", Color(0.35, 0.35, 0.35), 32.0);
-    const auto houseWallMat = makeCustomMaterial(
-        "Alvenaria_Creme", Color(0.24, 0.21, 0.17), Color(0.84, 0.76, 0.64), Color(0.05, 0.05, 0.05), 8.0);
-    const auto roofMat   = MaterialLibrary::makeMatteTerracotta("Telha_Ceramica");
-    const auto doorMat   = makeCustomMaterial(
-        "Madeira_Porta", Color(0.16, 0.09, 0.05), Color(0.46, 0.25, 0.12), Color(0.15, 0.12, 0.10), 20.0);
-    const auto windowMat = makeGlowingLedMaterial("Janela_Acesa", Color(1.0, 0.82, 0.45));
-    const auto cyanLedMat = makeGlowingLedMaterial("LED_Ciano", Color(0.22, 0.92, 1.00));
-    const auto barkMat   = makeCustomMaterial(
-        "Casca_Arvore", Color(0.10, 0.06, 0.03), Color(0.36, 0.22, 0.12), Color(0.02, 0.02, 0.02), 4.0);
-    const auto leafMat   = makeCustomMaterial(
-        "Folhagem_Fosca", Color(0.04, 0.12, 0.05), Color(0.16, 0.46, 0.20), Color(0.05, 0.08, 0.05), 6.0);
+    // ---------------- Materiais & Texturas ----------------
+    const auto gravelTex     = makeGravelTexture();
+    const auto concreteTex   = makeConcreteTexture();
+    const auto woodPlankTex  = makeWoodPlankTexture();
+    const auto signTex       = makePosRondaSignTexture();
+    const auto corrugatedTex = makeCorrugatedRoofTexture();
+
+    const auto gravelMat = MaterialLibrary::makeTexturedMaterial(
+        gravelTex, "Cascalho_Rua_Noturna", Color(0.06, 0.05, 0.04), 8.0);
+    const auto concreteMat = MaterialLibrary::makeTexturedMaterial(
+        concreteTex, "Concreto_Varanda", Color(0.07, 0.06, 0.05), 10.0);
+    const auto curbMat = makeCustomMaterial(
+        "Borda_Concreto", Color(0.12, 0.10, 0.09), Color(0.28, 0.25, 0.22), Color(0.03, 0.03, 0.03), 6.0);
+    const auto posRondaWallMat = MaterialLibrary::makeTexturedMaterial(
+        woodPlankTex, "Madeira_Pos_Ronda", Color(0.10, 0.08, 0.06), 14.0);
+    const auto posRondaSignMat = MaterialLibrary::makeTexturedMaterial(
+        signTex, "Placa_Pentungan_Pos_Ronda", Color(0.18, 0.16, 0.14), 24.0);
+    const auto corrugatedRoofMat = MaterialLibrary::makeTexturedMaterial(
+        corrugatedTex, "Telha_Ondulada", Color(0.20, 0.14, 0.09), 20.0);
+    const auto rafterWoodMat = makeCustomMaterial(
+        "Madeira_Caibros", Color(0.14, 0.09, 0.05), Color(0.42, 0.25, 0.13), Color(0.10, 0.07, 0.05), 12.0);
+
+    const auto trimWoodMat = makeCustomMaterial(
+        "Madeira_Moldura", Color(0.16, 0.10, 0.05), Color(0.56, 0.34, 0.16), Color(0.14, 0.10, 0.07), 16.0);
     const auto benchWoodMat = makeCustomMaterial(
-        "Madeira_Banco", Color(0.18, 0.11, 0.05), Color(0.58, 0.36, 0.17), Color(0.20, 0.16, 0.12), 24.0);
-    const auto binGreenMat = makeCustomMaterial(
-        "Plastico_Lixeira", Color(0.04, 0.12, 0.08), Color(0.12, 0.42, 0.28), Color(0.60, 0.60, 0.60), 40.0);
-    const auto hydrantMat = MaterialLibrary::makeGlossyRedPlastic("Hidrante_Vermelho");
-    const auto mailBlueMat = makeCustomMaterial(
-        "Correio_Azul", Color(0.04, 0.07, 0.16), Color(0.14, 0.28, 0.62), Color(0.70, 0.70, 0.75), 64.0);
-    const auto stopRedMat = makeCustomMaterial(
-        "Placa_PARE", Color(0.22, 0.03, 0.03), Color(0.82, 0.08, 0.08), Color(0.9, 0.9, 0.9), 72.0);
-    const auto moonMat = makeCustomMaterial(
-        "Lua_Cheia", Color(2.4, 2.4, 2.2), Color(0.85, 0.85, 0.80), Color(0.0, 0.0, 0.0), 1.0);
+        "Madeira_Banco_Pos_Ronda", Color(0.15, 0.09, 0.05), Color(0.50, 0.30, 0.15), Color(0.16, 0.12, 0.08), 18.0);
+    const auto darkInteriorMat = makeCustomMaterial(
+        "Interior_Escuro", Color(0.02, 0.015, 0.01), Color(0.05, 0.035, 0.025), Color(0.01, 0.01, 0.01), 4.0);
+    const auto ironMat = makeCustomMaterial(
+        "Ferro_Poste", Color(0.08, 0.07, 0.06), Color(0.20, 0.18, 0.16), Color(0.45, 0.42, 0.38), 48.0);
+    const auto hoodMat = makeCustomMaterial(
+        "Cupula_Luminaria", Color(0.10, 0.08, 0.06), Color(0.24, 0.20, 0.16), Color(0.55, 0.48, 0.36), 56.0);
+    const auto warmBulbMat = makeGlowingLedMaterial("Bulbo_Poste_Quente", Color(1.00, 0.93, 0.72));
+    const auto backHouseWallMat = makeCustomMaterial(
+        "Madeira_Casa_Fundo", Color(0.12, 0.08, 0.05), Color(0.42, 0.27, 0.15), Color(0.05, 0.04, 0.03), 8.0);
+    const auto matSlatsTex = std::make_shared<CheckerTexture>(
+        Color(0.06, 0.05, 0.04), Color(0.18, 0.15, 0.12), 16.0, 2.0, false);
+    const auto floorMatMaterial = MaterialLibrary::makeTexturedMaterial(
+        matSlatsTex, "Tapete_Ripado", Color(0.04, 0.04, 0.04), 6.0);
+
     // Tung Tung Tung Sahur: tronco de madeira clara, olhos, sobrancelhas e taco de baseball
     const auto sahurWoodMat = makeCustomMaterial(
         "Madeira_Sahur", Color(0.26, 0.17, 0.09), Color(0.80, 0.58, 0.34), Color(0.22, 0.18, 0.12), 18.0);
@@ -357,136 +462,282 @@ Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
     const auto pupilMat = makeCustomMaterial(
         "Pupila_Preta", Color(0.01, 0.01, 0.01), Color(0.03, 0.03, 0.03), Color(0.6, 0.6, 0.6), 96.0);
 
-    // ---------------- 1. Rua, calçadas e faixas ----------------
+    // ---------------- 1. Rua de cascalho e varanda de concreto do Pos Ronda ----------------
     scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, "Rua_Asfalto", asphaltMat, 5.60, 0.20, 14.50, Transform::translate(6.80, 0.70, 8.85))));
-    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, "Calcada_Esquerda", sidewalkMat, 2.60, 0.36, 14.50, Transform::translate(2.70, 0.78, 8.85))));
-    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, "Calcada_Direita", sidewalkMat, 6.00, 0.36, 14.50, Transform::translate(12.60, 0.78, 8.85))));
-    for (int i = 0; i < 4; ++i) {
-        scene.addObject(std::make_shared<BoundedPlane>(BoundedPlane::rectangle(
-            nextId++, "Faixa_Viaria_" + std::to_string(i + 1), yellowLaneMat,
-            0.22, 1.55, Transform::translate(6.80, 0.805, 3.4 + i * 3.4))));
-    }
+        nextId++, "Rua_Cascalho", gravelMat,
+        12.20, 0.20, 13.80,
+        Transform::translate(6.50, 0.58, 7.90))));
 
-    // ---------------- 2. Postes com SpotLight ----------------
-    scene.addObject(makeStreetLampPost(nextId, "Poste_Spot_Frente", Point3(3.35, 0.96, 9.50), 1.85,
-                                       steelMat, goldHoodMat, warmBulbMat));
-    scene.addObject(makeStreetLampPost(nextId, "Poste_Spot_Fundo", Point3(3.35, 0.96, 4.40), 1.85,
-                                       steelMat, goldHoodMat, warmBulbMat));
+    // Varanda elevada de concreto: topo exatamente em y = 0.80 sob os pés do Sahur
+    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Varanda_Pos_Ronda", concreteMat,
+        9.20, 0.12, 4.55,
+        Transform::translate(6.80, 0.74, 12.525))));
 
-    // ---------------- 3. Bloqueio: 5 cones (o 5º derrubado via Quatérnio) + cavalete UV ----------------
-    const double coneXs[5] = {4.65, 5.72, 6.80, 7.88, 8.95};
-    for (int i = 0; i < 5; ++i) {
-        Transform extra = Transform::identity();
-        if (i == 4) {
-            extra = Transform::rotateArbitraryAxis(Point3(0.29, 0.0, 0.0), Vec3(0.25, 0.0, 1.0), degToRad(-16.0));
+    // Borda/meio-fio escuro delimitando a varanda e a rua de cascalho
+    scene.addObject(std::make_shared<Mesh>(Mesh::createBox(
+        nextId++, "Meio_Fio_Varanda", curbMat,
+        9.20, 0.128, 0.06,
+        Transform::translate(6.80, 0.744, 10.23))));
+
+    // ---------------- 2. Cabine do Pos Ronda (parede, placa PENTUNGAN POS RONDA e janela gradeada) ----------------
+    {
+        auto cabin = std::make_shared<CompositeObject>(
+            nextId++, "Pos_Ronda_Cabine", Transform::identity());
+
+        // Parede frontal de tábuas voltada para -X (x in [8.18, 8.42], y in [0.80, 3.85], z in [10.25, 14.05])
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Parede_Madeira_Pos_Ronda", posRondaWallMat,
+            0.24, 3.05, 3.80,
+            Transform::translate(8.30, 2.325, 12.15))));
+
+        // Parede traseira fechando o volume do Pos Ronda
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Parede_Fundo_Pos_Ronda", posRondaWallMat,
+            3.10, 3.05, 0.22,
+            Transform::translate(9.75, 2.325, 10.25))));
+
+        // Pilar de quina de madeira
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Pilar_Quina_Pos_Ronda", rafterWoodMat,
+            0.14, 3.05, 0.14,
+            Transform::translate(8.16, 2.325, 10.28))));
+
+        // Placa "PENTUNGAN / POS RONDA" acima da janela (face -X)
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Placa_Pos_Ronda", posRondaSignMat,
+            0.06, 0.58, 2.10,
+            Transform::translate(8.15, 2.95, 11.55))));
+
+        // Janela gradeada recuada abaixo da placa (y in [1.50, 2.58], z in [10.65, 12.50])
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Fundo_Escuro", darkInteriorMat,
+            0.04, 1.00, 1.72,
+            Transform::translate(8.16, 2.04, 11.58))));
+
+        // Moldura externa de madeira (topo, base, laterais)
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Moldura_Topo", trimWoodMat,
+            0.09, 0.08, 1.88,
+            Transform::translate(8.14, 2.56, 11.58))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Moldura_Base", trimWoodMat,
+            0.09, 0.08, 1.88,
+            Transform::translate(8.14, 1.52, 11.58))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Moldura_Esq", trimWoodMat,
+            0.09, 1.12, 0.09,
+            Transform::translate(8.14, 2.04, 10.68))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Moldura_Dir", trimWoodMat,
+            0.09, 1.12, 0.09,
+            Transform::translate(8.14, 2.04, 12.48))));
+
+        // Travessa horizontal (bandeira superior com 2 vãos) + montante superior central
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Travessa_Bandeira", trimWoodMat,
+            0.08, 0.07, 1.76,
+            Transform::translate(8.14, 2.24, 11.58))));
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Montante_Superior", trimWoodMat,
+            0.07, 0.28, 0.06,
+            Transform::translate(8.14, 2.40, 11.58))));
+
+        // 5 barras verticais da grade de madeira no vão inferior
+        const double barZs[5] = {10.94, 11.26, 11.58, 11.90, 12.22};
+        for (int i = 0; i < 5; ++i) {
+            cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Janela_Barra_" + std::to_string(i + 1), trimWoodMat,
+                0.06, 0.66, 0.06,
+                Transform::translate(8.14, 1.88, barZs[i]))));
         }
-        scene.addObject(makeTrafficCone(nextId, "Cone_Bloqueio_" + std::to_string(i + 1),
-                                        Point3(coneXs[i], 0.80, 9.55), rubberMat, coneOrangeMat, reflectiveMat, extra));
-    }
-    auto barricade = std::make_shared<CompositeObject>(
-        nextId++, "Cavalete_Placa_Interditada", Transform::translate(6.80, 0.80, 7.55));
-    barricade->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-        nextId++, "Cavalete_Pe_Esq", steelMat, Transform::translate(-1.05, 0.55, 0.0), 0.06, 1.10)));
-    barricade->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-        nextId++, "Cavalete_Pe_Dir", steelMat, Transform::translate(1.05, 0.55, 0.0), 0.06, 1.10)));
-    barricade->addChild(std::make_shared<Mesh>(Mesh::createBox(
-        nextId++, "Placa_Textura_UV", hazardSignMat, 2.50, 0.64, 0.10, Transform::translate(0.0, 0.86, 0.0))));
-    scene.addObject(barricade);
 
-    // ---------------- 4. Casas: Casa 2 é o ESPELHO da Casa 1 (item 1.4.5) ----------------
-    scene.addObject(makeHouseWithLed(nextId, "Casa_1_Com_LED", Point3(12.55, 0.96, 9.85),
-                                     houseWallMat, roofMat, doorMat, windowMat, cyanLedMat));
+        // Pequeno trinco escuro na lateral esquerda da moldura
+        cabin->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Janela_Trinco", ironMat,
+            0.05, 0.14, 0.04,
+            Transform::translate(8.08, 1.76, 10.68))));
+
+        scene.addObject(cabin);
+    }
+
+    // ---------------- 3. Banco de madeira ripado + tapete sob o banco ----------------
     {
-        auto house2 = makeHouseWithLed(nextId, "Casa_2_Espelhada", Point3(12.55, 0.96, 9.85),
-                                       houseWallMat, roofMat, doorMat, windowMat, cyanLedMat);
-        // Plano z = 7.35 entre as casas: reflete a Casa 1 para z = 4.85 (porta/janela invertidas, como gêmeas)
-        house2->setTransform(Transform::mirror(Point3(12.55, 0.96, 7.35), Vec3(0.0, 0.0, 1.0)) * house2->transform());
-        house2->refreshBounds();
-        scene.addObject(house2);
-    }
+        auto bench = std::make_shared<CompositeObject>(
+            nextId++, "Banco_Pos_Ronda", Transform::translate(7.75, 0.80, 11.68));
 
-    // ---------------- 5. Mobiliário urbano ----------------
-    // Árvores na calçada esquerda (tronco Cilindro + copa Esfera escalada = elipsoide)
-    const double treeZs[2] = {7.00, 14.00};
-    for (int i = 0; i < 2; ++i) {
-        auto tree = std::make_shared<CompositeObject>(
-            nextId++, "Arvore_" + std::to_string(i + 1), Transform::translate(2.10, 0.96, treeZs[i]));
-        tree->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "Arvore_Tronco_" + std::to_string(i + 1), barkMat, Transform::translate(0.0, 0.90, 0.0), 0.14, 1.80)));
-        tree->addChild(std::make_shared<Sphere>(
-            nextId++, "Arvore_Copa_" + std::to_string(i + 1), leafMat,
-            Transform::translate(0.0, 2.35, 0.0) * Transform::scale(1.0, 1.25, 1.0), 0.70));
-        scene.addObject(tree);
-    }
+        // 4 pés (dianteiros até o apoio de braço y=0.68; traseiros até o topo do encosto y=0.98)
+        const double legZs[2] = {-1.10, 1.10};
+        for (int i = 0; i < 2; ++i) {
+            const std::string side = (i == 0) ? "Tras" : "Frente";
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Pe_Esq_" + side, benchWoodMat,
+                0.08, 0.68, 0.08,
+                Transform::translate(-0.29, 0.34, legZs[i]))));
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Pe_Dir_" + side, benchWoodMat,
+                0.08, 0.98, 0.08,
+                Transform::translate(0.29, 0.49, legZs[i]))));
+            // Apoio de braço lateral
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Braco_" + side, benchWoodMat,
+                0.68, 0.06, 0.09,
+                Transform::translate(-0.02, 0.69, legZs[i]))));
+            // Travessa lateral inferior
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Travessa_Lat_" + side, benchWoodMat,
+                0.56, 0.06, 0.05,
+                Transform::translate(0.0, 0.18, legZs[i]))));
+        }
 
-    // Banco de praça (caixas de madeira + pés de aço)
-    {
-        auto bench = std::make_shared<CompositeObject>(nextId++, "Banco_Praca", Transform::translate(2.05, 0.96, 11.20));
+        // 3 tábuas horizontais do assento (y_local = 0.44) + saia frontal
+        for (int s = 0; s < 3; ++s) {
+            const double sx = -0.22 + s * 0.21;
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Assento_" + std::to_string(s + 1), benchWoodMat,
+                0.18, 0.05, 2.34,
+                Transform::translate(sx, 0.44, 0.0))));
+        }
         bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
-            nextId++, "Banco_Assento", benchWoodMat, 0.48, 0.06, 1.40, Transform::translate(0.0, 0.45, 0.0))));
+            nextId++, "Banco_Saia_Frontal", benchWoodMat,
+            0.05, 0.08, 2.22,
+            Transform::translate(-0.28, 0.38, 0.0))));
+
+        // Travessas superior e inferior do encosto + 8 ripas verticais com vãos visíveis
         bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
-            nextId++, "Banco_Encosto", benchWoodMat, 0.06, 0.42, 1.40, Transform::translate(-0.22, 0.75, 0.0))));
+            nextId++, "Banco_Encosto_Topo", benchWoodMat,
+            0.06, 0.07, 2.26,
+            Transform::translate(0.28, 0.96, 0.0))));
         bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
-            nextId++, "Banco_Pe_A", steelMat, 0.40, 0.42, 0.06, Transform::translate(0.0, 0.21, -0.60))));
-        bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
-            nextId++, "Banco_Pe_B", steelMat, 0.40, 0.42, 0.06, Transform::translate(0.0, 0.21, 0.60))));
+            nextId++, "Banco_Encosto_Base", benchWoodMat,
+            0.06, 0.06, 2.26,
+            Transform::translate(0.28, 0.50, 0.0))));
+
+        const int numSlats = 8;
+        for (int k = 0; k < numSlats; ++k) {
+            const double t  = static_cast<double>(k) / static_cast<double>(numSlats - 1);
+            const double sz = -0.92 + t * 1.84;
+            bench->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Banco_Ripa_" + std::to_string(k + 1), benchWoodMat,
+                0.04, 0.44, 0.11,
+                Transform::translate(0.28, 0.73, sz))));
+        }
+
         scene.addObject(bench);
     }
 
-    // Lixeira (Cilindro + tampa tronco de Cone)
+    // Tapete escuro ripado sob o banco (BoundedPlane)
+    scene.addObject(std::make_shared<BoundedPlane>(BoundedPlane::rectangle(
+        nextId++, "Tapete_Banco", floorMatMaterial,
+        0.74, 2.25,
+        Transform::translate(7.76, 0.804, 11.68))));
+
+    // ---------------- 4. Telhado/Beiral inclinado do Pos Ronda com caibros aparentes ----------------
     {
-        auto bin = std::make_shared<CompositeObject>(nextId++, "Lixeira", Transform::translate(10.15, 0.96, 12.70));
-        bin->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "Lixeira_Corpo", binGreenMat, Transform::translate(0.0, 0.38, 0.0), 0.25, 0.76)));
-        bin->addChild(std::make_shared<Cone>(Cone::frustum(
-            nextId++, "Lixeira_Tampa", binGreenMat, Transform::translate(0.0, 0.81, 0.0), 0.28, 0.20, 0.10, true, true)));
-        scene.addObject(bin);
+        // Pivô em (5.75, 3.60, 12.25) inclinado +6.5° em Z e -7.5° em X para expor o forro e os caibros à câmera
+        auto roof = std::make_shared<CompositeObject>(
+            nextId++,
+            "Telhado_Pos_Ronda",
+            Transform::translate(5.75, 3.60, 12.25) *
+                Transform::rotateZ(degToRad(6.5)) *
+                Transform::rotateX(degToRad(-7.5))
+        );
+
+        // Folha ondulada superior
+        roof->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Telhado_Chapa_Ondulada", corrugatedRoofMat,
+            7.40, 0.06, 4.50,
+            Transform::translate(0.0, 0.10, 0.0))));
+
+        // 11 caibros longitudinais aparentes em perspectiva (eixo Z local, convergindo ao fundo como na foto)
+        const int numZBeams = 11;
+        for (int i = 0; i < numZBeams; ++i) {
+            const double t  = static_cast<double>(i) / static_cast<double>(numZBeams - 1);
+            const double rx = -3.35 + t * 6.70;
+            roof->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Telhado_Caibro_Z_" + std::to_string(i + 1), rafterWoodMat,
+                0.085, 0.12, 4.44,
+                Transform::translate(rx, 0.01, 0.0))));
+        }
+
+        // 5 ripas/vigas transversais (eixo X local)
+        const int numXBeams = 5;
+        for (int i = 0; i < numXBeams; ++i) {
+            const double t  = static_cast<double>(i) / static_cast<double>(numXBeams - 1);
+            const double rz = -2.02 + t * 4.04;
+            roof->addChild(std::make_shared<Mesh>(Mesh::createBox(
+                nextId++, "Telhado_Viga_X_" + std::to_string(i + 1), rafterWoodMat,
+                7.30, 0.085, 0.09,
+                Transform::translate(0.0, -0.04, rz))));
+        }
+
+        // Testeiras de madeira nas bordas do beiral (-X e -Z) + acabamento recortado decorativo
+        roof->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Telhado_Testeira_Esq", trimWoodMat,
+            0.07, 0.16, 4.50,
+            Transform::translate(-3.68, -0.02, 0.0))));
+        roof->addChild(std::make_shared<Mesh>(Mesh::createBox(
+            nextId++, "Telhado_Testeira_Fundo", trimWoodMat,
+            7.40, 0.14, 0.06,
+            Transform::translate(0.0, -0.02, -2.23))));
+
+        // Ondulações decorativas (recorte do beiral) ao longo da borda traseira (-Z) visível acima do poste
+        const int numScallops = 16;
+        for (int i = 0; i < numScallops; ++i) {
+            const double t  = static_cast<double>(i) / static_cast<double>(numScallops - 1);
+            const double sx = -3.45 + t * 6.30;
+            roof->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+                nextId++, "Telhado_Recorte_" + std::to_string(i + 1), trimWoodMat,
+                Transform::translate(sx, -0.10, -2.23) * Transform::rotateX(degToRad(90.0)),
+                0.105, 0.05)));
+        }
+
+        scene.addObject(roof);
     }
 
-    // Hidrante (Cilindro + domo Esfera + bocais Cilindro rotacionados em Z)
+    // ---------------- 5. Poste de iluminação esquerdo + casas rústicas ao fundo ----------------
+    scene.addObject(makePosRondaStreetLamp(
+        nextId, "Poste_Iluminacao_Rua", Point3(4.18, 0.68, 6.95),
+        ironMat, hoodMat, warmBulbMat));
+
+    // Casa / abrigo rústico à esquerda ao fundo (varanda aberta + telhado .obj)
+    scene.addObject(makeRusticBackHouse(
+        nextId, "Casa_Fundo_Esquerda", Point3(2.20, 0.68, 3.80),
+        3.20, 1.48, 1.90, true,
+        backHouseWallMat, darkInteriorMat, corrugatedRoofMat, rafterWoodMat));
+
+    // Casa rústica central-esquerda logo atrás do poste
+    scene.addObject(makeRusticBackHouse(
+        nextId, "Casa_Fundo_Centro", Point3(4.70, 0.68, 3.55),
+        2.10, 1.60, 1.80, false,
+        backHouseWallMat, darkInteriorMat, corrugatedRoofMat, rafterWoodMat));
+
+    // Casa distante espelhada (Transform::mirror - item 1.4.5) visível na penumbra atrás do Sahur
     {
-        auto hyd = std::make_shared<CompositeObject>(nextId++, "Hidrante", Transform::translate(10.05, 0.96, 7.35));
-        hyd->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "Hidrante_Corpo", hydrantMat, Transform::translate(0.0, 0.28, 0.0), 0.14, 0.56)));
-        hyd->addChild(std::make_shared<Sphere>(
-            nextId++, "Hidrante_Domo", hydrantMat, Transform::translate(0.0, 0.56, 0.0), 0.14));
-        hyd->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "Hidrante_Bocais", hydrantMat,
-            Transform::translate(0.0, 0.38, 0.0) * Transform::rotateZ(degToRad(90.0)), 0.05, 0.40)));
-        scene.addObject(hyd);
+        auto mirroredHouse = makeRusticBackHouse(
+            nextId, "Casa_Fundo_Espelhada", Point3(4.70, 0.68, 3.55),
+            2.10, 1.60, 1.80, false,
+            backHouseWallMat, darkInteriorMat, corrugatedRoofMat, rafterWoodMat);
+        mirroredHouse->setTransform(
+            Transform::mirror(Point3(6.18, 0.68, 4.10), Vec3(1.0, 0.0, -0.10)) * mirroredHouse->transform());
+        mirroredHouse->refreshBounds();
+        scene.addObject(mirroredHouse);
     }
 
-    // Caixa de correio diante da casa espelhada
+    // Estaca de madeira inclinada na margem esquerda (Transform::shear com pivô na base - item 1.4.4)
     {
-        auto mail = std::make_shared<CompositeObject>(nextId++, "Caixa_Correio", Transform::translate(10.20, 0.96, 2.90));
-        mail->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "Correio_Haste", steelMat, Transform::translate(0.0, 0.45, 0.0), 0.04, 0.90)));
-        mail->addChild(std::make_shared<Mesh>(Mesh::createBox(
-            nextId++, "Correio_Caixa", mailBlueMat, 0.30, 0.26, 0.46, Transform::translate(0.0, 1.02, 0.0))));
-        scene.addObject(mail);
+        const Point3 base(1.25, 0.68, 5.80);
+        auto fencePost = std::make_shared<CompositeObject>(
+            nextId++, "Poste_Cerca_Cisalhado", Transform::identity());
+        fencePost->addChild(std::make_shared<Cylinder>(Cylinder::solid(
+            nextId++, "Cerca_Estaca", rafterWoodMat,
+            Transform::translate(0.0, 0.55, 0.0), 0.06, 1.10)));
+        fencePost->setTransform(
+            Transform::shear(0.14, 0.0, 0.0, 0.0, 0.0, 0.0, base) *
+            Transform::translate(base.x, base.y, base.z));
+        fencePost->refreshBounds();
+        scene.addObject(fencePost);
     }
-
-    // Placa PARE entortada (Cisalhamento com pivô na base — base fixa na calçada, item 1.4.4)
-    {
-        const Point3 base(3.70, 0.96, 12.60);
-        auto stop = std::make_shared<CompositeObject>(nextId++, "Placa_PARE_Cisalhada", Transform::identity());
-        stop->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "PARE_Haste", steelMat, Transform::translate(0.0, 1.00, 0.0), 0.04, 2.00)));
-        stop->addChild(std::make_shared<Cylinder>(Cylinder::solid(
-            nextId++, "PARE_Disco", stopRedMat,
-            Transform::translate(0.0, 2.05, 0.03) * Transform::rotateX(degToRad(90.0)), 0.32, 0.04)));
-        stop->setTransform(Transform::shear(0.22, 0.0, 0.0, 0.0, 0.0, 0.0, base) *
-                           Transform::translate(base.x, base.y, base.z));
-        stop->refreshBounds();
-        scene.addObject(stop);
-    }
-
-    // Lua no céu (Esfera com Ka alto = autoiluminada) alinhada ao luar direcional
-    scene.addObject(std::make_shared<Sphere>(
-        nextId++, "Lua_Cheia", moonMat, Transform::translate(2.60, 9.60, 1.30), 0.70));
 
     // ---------------- 6. TUNG TUNG TUNG SAHUR (tronco de madeira com taco) ----------------
     {
@@ -531,23 +782,35 @@ Scene FinalScene::buildStreetNightV2(Camera* outDefaultCamera) {
         scene.addObject(sahur);
     }
 
-    // ---------------- 7. Luzes (Ambiente acima + 2 Spot + Pontual + Direcional) ----------------
+    // ---------------- 7. Iluminação noturna quente (Ambiente + 2 Spot + Pontual + Direcional) ----------------
+    // 1. Spot principal do poste esquerdo iluminando a rua de cascalho e a cabana ao fundo
     scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
-        Point3(5.20, 5.18, 9.50), Point3(6.40, 0.80, 10.40) - Point3(5.20, 5.18, 9.50),
-        Color(1.00, 0.90, 0.66), 38.0, 20.0, 1.0, 0.015, 0.0015, "Spot_Poste_Principal")));
+        Point3(3.36, 3.46, 6.95),
+        Point3(3.85, 0.68, 7.25) - Point3(3.36, 3.46, 6.95),
+        Color(1.48, 1.10, 0.58), 60.0, 26.0, 1.0, 0.032, 0.006, "Spot_Poste_Rua")));
+
+    // 2. Halo pontual quente logo abaixo da luminária (ilumina telhados ao fundo, beiral e contorno esquerdo do Sahur)
+    scene.addLight(std::make_shared<PointLight>(
+        Point3(3.36, 3.32, 6.95),
+        Color(1.18, 0.85, 0.42), 1.0, 0.11, 0.016, "Pontual_Poste_Halo"));
+
+    // 3. Luz quente da varanda do Pos Ronda iluminando o Sahur, o piso de concreto, o banco, a janela e a placa
     scene.addLight(std::make_shared<SpotLight>(SpotLight::fromDegrees(
-        Point3(5.20, 5.18, 4.40), Point3(6.80, 0.80, 5.60) - Point3(5.20, 5.18, 4.40),
-        Color(0.90, 0.82, 0.62), 38.0, 22.0, 1.0, 0.02, 0.002, "Spot_Poste_Fundo")));
-    scene.addLight(std::make_shared<PointLight>(
-        Point3(10.35, 3.10, 9.85), Color(0.32, 0.82, 0.96), 1.0, 0.06, 0.012, "Pontual_LED_Casa1"));
-    scene.addLight(std::make_shared<PointLight>(
-        Point3(10.35, 3.10, 4.85), Color(0.32, 0.82, 0.96), 1.0, 0.06, 0.012, "Pontual_LED_Casa2"));
+        Point3(5.60, 3.22, 13.15),
+        Point3(6.75, 1.70, 11.40) - Point3(5.60, 3.22, 13.15),
+        Color(1.06, 0.86, 0.56), 72.0, 36.0, 1.0, 0.050, 0.009, "Spot_Varanda_Pos_Ronda")));
+
+    // 4. Preenchimento noturno direcional suave em tom sépia quente
     scene.addLight(std::make_shared<DirectionalLight>(
-        Vec3(0.40, -0.85, 0.70), Color(0.24, 0.28, 0.40), "Direcional_Luar"));
+        Vec3(0.45, -0.65, -0.52), Color(0.21, 0.16, 0.11), "Direcional_Noite_Quente"));
 
     if (outDefaultCamera != nullptr) {
-        outDefaultCamera->setLookAt(Point3(6.30, 3.85, 16.40), Point3(7.20, 2.05, 8.20), Point3(6.30, 4.85, 16.40));
-        outDefaultCamera->setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
+        outDefaultCamera->setLookAt(
+            Point3(5.60, 1.78, 13.90),
+            Point3(6.14, 1.90, 11.40),
+            Point3(5.60, 2.78, 13.90)
+        );
+        outDefaultCamera->setWindow(1.38, -1.28, 1.28, -0.96, 0.96);
         outDefaultCamera->setProjection(ProjectionType::Perspective);
     }
     return scene;
