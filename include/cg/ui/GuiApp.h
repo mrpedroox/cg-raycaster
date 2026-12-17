@@ -127,7 +127,7 @@ private:
     OutlinerFilter   m_outlinerFilter{OutlinerFilter::Objects};
     int              m_focusedLightIndex{0};
 
-    SceneId     m_sceneId{SceneId::BlockedStreetFinal};
+    SceneId     m_sceneId{SceneId::StreetNightV2};
     Scene       m_scene;
     Camera      m_camera;
     Camera      m_sceneDefaultCamera;
@@ -202,6 +202,17 @@ private:
 
     // Buffer de Ponto Alvo para cada SpotLight (indexado pela ordem em scene.lights())
     std::unordered_map<std::size_t, Point3> m_spotTargets;
+    bool                                    m_forceOpenFocusedLight{false};
+
+    // Buffers de UI para criação dinâmica de novas fontes de luz na cena
+    int   m_newLightType{0}; // 0 = PointLight, 1 = SpotLight, 2 = DirectionalLight
+    int   m_createdLightCount{0};
+    float m_newLightColor[3]{1.00f, 0.92f, 0.72f};
+    float m_newLightPos[3]{6.80f, 3.40f, 11.20f};
+    float m_newSpotTarget[3]{6.10f, 1.20f, 11.40f};
+    float m_newSpotInnerDeg{18.0f};
+    float m_newSpotOuterDeg{32.0f};
+    float m_newDirVec[3]{-0.50f, -1.00f, -0.40f};
 
     float m_matKa[3]{0.1f, 0.1f, 0.1f};
     float m_matKd[3]{0.7f, 0.7f, 0.7f};

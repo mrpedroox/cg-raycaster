@@ -10,8 +10,8 @@ Camera CameraPresets::make(CameraPresetId id) {
 
     switch (id) {
         case CameraPresetId::DefaultPerspective:
-            cam.setLookAt(Point3(11.8, 5.8, 13.0), Point3(5.2, 2.4, 4.8), Point3(11.8, 6.8, 13.0));
-            cam.setWindow(1.2, -1.2, 1.2, -0.9, 0.9);
+            cam.setLookAt(Point3(6.30, 3.85, 16.40), Point3(7.20, 2.05, 8.20), Point3(6.30, 4.85, 16.40));
+            cam.setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
             cam.setProjection(ProjectionType::Perspective);
             break;
 
@@ -26,39 +26,40 @@ Camera CameraPresets::make(CameraPresetId id) {
             break;
 
         case CameraPresetId::OnePointPerspective:
-            // k_c = (0, 0, 1): paralelo exclusivamente ao eixo Z -> 1 ponto de fuga
-            cam.setLookAt(Point3(6.0, 3.8, 15.0), Point3(6.0, 3.8, 5.5), Point3(6.0, 4.8, 15.0));
-            cam.setWindow(1.2, -1.2, 1.2, -0.9, 0.9);
+            // k_c = (0, 0, 1): centralizado no eixo da rua (x=6.80) -> 1 ponto de fuga ao fundo
+            cam.setLookAt(Point3(6.80, 2.65, 16.40), Point3(6.80, 2.65, 6.00), Point3(6.80, 3.65, 16.40));
+            cam.setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
             cam.setProjection(ProjectionType::Perspective);
             break;
 
         case CameraPresetId::TwoPointPerspective:
-            // E_y == A_y => k_c.y == 0, k_c.x != 0, k_c.z != 0 -> 2 pontos de fuga
-            cam.setLookAt(Point3(14.0, 3.8, 14.0), Point3(5.5, 3.8, 5.5), Point3(14.0, 4.8, 14.0));
-            cam.setWindow(1.2, -1.2, 1.2, -0.9, 0.9);
+            // E_y == A_y => k_c.y == 0, k_c.x != 0, k_c.z != 0 -> 2 pontos de fuga (quina da Casa 1 + rua + Sahur)
+            cam.setLookAt(Point3(3.10, 2.75, 16.30), Point3(10.20, 2.75, 7.80), Point3(3.10, 3.75, 16.30));
+            cam.setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
             cam.setProjection(ProjectionType::Perspective);
             break;
 
         case CameraPresetId::ThreePointPerspective:
-            // k_x, k_y, k_z != 0 -> 3+ pontos de fuga
-            cam.setLookAt(Point3(13.8, 9.2, 13.8), Point3(5.5, 2.5, 5.5), Point3(13.8, 10.2, 13.8));
-            cam.setWindow(1.2, -1.2, 1.2, -0.9, 0.9);
+            // k_x, k_y, k_z != 0 -> 3+ pontos de fuga (vista aerea diagonal sobre a rua e postes)
+            cam.setLookAt(Point3(2.40, 9.20, 16.20), Point3(8.80, 1.80, 7.60), Point3(2.40, 10.20, 16.20));
+            cam.setWindow(1.2, -1.28, 1.28, -0.96, 0.96);
             cam.setProjection(ProjectionType::Perspective);
             break;
 
         case CameraPresetId::Orthographic:
-            cam.setLookAt(Point3(13.0, 7.5, 13.0), Point3(5.5, 2.8, 5.5), Point3(13.0, 8.5, 13.0));
-            cam.setWindow(1.0, -7.2, 7.2, -5.4, 5.4);
+            cam.setLookAt(Point3(2.80, 8.60, 16.40), Point3(8.20, 2.00, 7.80), Point3(2.80, 9.60, 16.40));
+            cam.setWindow(1.0, -7.6, 7.6, -5.7, 5.7);
             cam.setProjection(ProjectionType::Orthographic);
             break;
 
         case CameraPresetId::ObliqueCavalier: {
             const double L     = 1.0;
             const double angle = degToRad(45.0);
-            const double cx    = 6.5 * L * std::cos(angle);
-            const double cy    = 6.5 * L * std::sin(angle);
-            cam.setLookAt(Point3(6.0, 3.8, 12.0), Point3(6.0, 3.8, 5.5), Point3(6.0, 4.8, 12.0));
-            cam.setWindow(1.0, cx - 8.0, cx + 8.0, cy - 6.0, cy + 6.0);
+            const double dist  = 8.0;
+            const double cx    = dist * L * std::cos(angle);
+            const double cy    = dist * L * std::sin(angle);
+            cam.setLookAt(Point3(7.60, 2.60, 17.00), Point3(7.60, 2.60, 9.00), Point3(7.60, 3.60, 17.00));
+            cam.setWindow(1.0, cx - 7.6, cx + 7.6, cy - 5.7, cy + 5.7);
             cam.setObliqueParams(L, angle);
             cam.setProjection(ProjectionType::Oblique);
             break;
@@ -67,9 +68,10 @@ Camera CameraPresets::make(CameraPresetId id) {
         case CameraPresetId::ObliqueCabinet: {
             const double L     = 0.5;
             const double angle = degToRad(45.0);
-            const double cx    = 6.5 * L * std::cos(angle);
-            const double cy    = 6.5 * L * std::sin(angle);
-            cam.setLookAt(Point3(6.0, 3.8, 12.0), Point3(6.0, 3.8, 5.5), Point3(6.0, 4.8, 12.0));
+            const double dist  = 8.0;
+            const double cx    = dist * L * std::cos(angle);
+            const double cy    = dist * L * std::sin(angle);
+            cam.setLookAt(Point3(7.60, 2.60, 17.00), Point3(7.60, 2.60, 9.00), Point3(7.60, 3.60, 17.00));
             cam.setWindow(1.0, cx - 7.2, cx + 7.2, cy - 5.4, cy + 5.4);
             cam.setObliqueParams(L, angle);
             cam.setProjection(ProjectionType::Oblique);

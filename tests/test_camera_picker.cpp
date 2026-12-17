@@ -4,7 +4,7 @@
 #include "cg/camera/CameraPresets.h"
 #include "cg/math/MathUtils.h"
 #include "cg/picking/Picker.h"
-#include "cg/scene/TestScenes.h"
+#include "cg/scene/FinalScene.h"
 
 namespace {
 
@@ -173,12 +173,12 @@ void testCameraPresetsVanishingPointsAndOctant() {
 
 void testPicker() {
     cg::Camera cam;
-    const cg::Scene scene = cg::TestScenes::buildPrimitivesAndTexture(&cam);
+    const cg::Scene scene = cg::FinalScene::buildStreetNightV2(&cam);
 
     const int W = 800;
     const int H = 600;
 
-    // Centro da tela mira perto da esfera dourada central
+    // Centro da tela mira a rua / cones / cavalete no 1o octante
     const cg::PickResult centerPick = cg::Picker::pick(W / 2, H / 2, W, H, cam, scene);
     CHECK(centerPick.hit);
     CHECK(centerPick.record.object != nullptr);

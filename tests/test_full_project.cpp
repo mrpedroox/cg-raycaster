@@ -132,7 +132,8 @@ void testAllFourPrimitivesAndObjMesh() {
     CHECK(roofMesh.intersect(cg::Ray(cg::Point3(6.0, 3.0, 10.0), cg::Vec3(0.0, 0.0, -1.0)), cg::EPSILON, cg::INF, rec));
 }
 
-void testAllFiveScenesChecklistAndOctant() {
+void testSahurSceneChecklistAndOctant() {
+    CHECK(cg::FinalScene::catalog().size() == 1);
     for (const auto& desc : cg::FinalScene::catalog()) {
         cg::Camera cam;
         const cg::Scene s = cg::FinalScene::build(desc.id, &cam);
@@ -145,10 +146,10 @@ void testAllFiveScenesChecklistAndOctant() {
         CHECK(cam.eye().x > 0.0 && cam.eye().y > 0.0 && cam.eye().z > 0.0);
     }
 
-    // Verifica que o cenário principal "Rua Interditada" contém TODOS os requisitos obrigatórios e bônus:
+    // Verifica que o cenário único "Rua Interditada + Tung Tung Sahur" contém TODOS os requisitos obrigatórios e bônus:
     // Esfera, Cilindro, Cone, Malha, >= 4 materiais, >= 1 textura e 4 tipos de fontes de luz!
     cg::Camera streetCam;
-    const cg::Scene street = cg::FinalScene::buildBlockedStreet(&streetCam);
+    const cg::Scene street = cg::FinalScene::buildStreetNightV2(&streetCam);
     std::set<std::string> types;
     std::set<std::string> materials;
     bool hasTexture = false;
@@ -187,10 +188,10 @@ void testAllFiveScenesChecklistAndOctant() {
 int main() {
     testMat4QuaternionAndAllTransforms();
     testAllFourPrimitivesAndObjMesh();
-    testAllFiveScenesChecklistAndOctant();
+    testSahurSceneChecklistAndOctant();
 
     if (g_failures == 0) {
-        std::cout << "[PASS] Todos os testes completos do projeto (Transform, Quaternions, 4 Primitivas, .obj e 5 Cenarios no 1o Octante) passaram!\n";
+        std::cout << "[PASS] Todos os testes completos do projeto (Transform, Quaternions, 4 Primitivas, .obj e Cenario do Sahur no 1o Octante) passaram!\n";
         return 0;
     }
     std::cerr << "[FAIL] " << g_failures << " falha(s) encontrada(s).\n";

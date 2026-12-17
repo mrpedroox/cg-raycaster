@@ -17,6 +17,14 @@ void Scene::addLight(std::shared_ptr<Light> light) {
     }
 }
 
+bool Scene::removeLight(std::size_t index) {
+    if (index >= m_lights.size()) {
+        return false;
+    }
+    m_lights.erase(m_lights.begin() + static_cast<std::ptrdiff_t>(index));
+    return true;
+}
+
 bool Scene::intersect(const Ray& ray, double tMin, double tMax, HitRecord& rec) const {
     bool      hitAnything  = false;
     double    closestSoFar = tMax;

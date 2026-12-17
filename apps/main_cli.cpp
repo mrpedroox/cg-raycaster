@@ -22,9 +22,8 @@ void printUsage(const char* exeName) {
         << "Uso: " << exeName << " [opcoes]\n"
         << "Opcoes:\n"
         << "  --help                          Exibe esta ajuda\n"
-        << "  --list-scenes                   Lista os 5 cenarios disponiveis (1o octante)\n"
-        << "  --scene <street|primitives|transforms|box|chess>\n"
-        << "                                  Seleciona cenario (padrao: street - Rua Interditada)\n"
+        << "  --list-scenes                   Exibe o cenario disponivel (1o octante)\n"
+        << "  --scene <sahur>                 Seleciona cenario (padrao: sahur - Rua Interditada Noturna)\n"
         << "  --preset <slug>                 Preset de camera: default, zoom-in, zoom-out,\n"
         << "                                  1pf, 2pf, 3pf, ortho, cavalier, cabinet\n"
         << "  --width <W>                     Largura da imagem (padrao: 800)\n"
@@ -34,7 +33,7 @@ void printUsage(const char* exeName) {
         << "  --out <caminho.ppm>             Caminho do arquivo PPM de saida (padrao: output/render_default.ppm)\n"
         << "  --pick <px> <py>                Executa Pick no pixel (px, py)\n"
         << "  --render-mandatory              Gera renders obrigatorios (>=500x500, zoom in/out) + log de Pick\n"
-        << "  --render-all-demos              Renderiza todos os 5 cenarios + bateria completa de bonus\n";
+        << "  --render-all-demos              Renderiza o cenario do Sahur + bateria completa de bonus (1/2/3 PF, Orto, Obliqua)\n";
 }
 
 bool validateOctantOrReport(const cg::Scene& scene, const std::string& label) {
@@ -108,8 +107,8 @@ int runMandatorySuite(const cg::RenderConfig& baseCfg) {
     if (cfg.height < 500) { cfg.height = 500; }
 
     cg::Camera streetCam;
-    const cg::Scene streetScene = cg::FinalScene::buildBlockedStreet(&streetCam);
-    if (!validateOctantOrReport(streetScene, "BlockedStreetFinal")) {
+    const cg::Scene streetScene = cg::FinalScene::buildStreetNightV2(&streetCam);
+    if (!validateOctantOrReport(streetScene, "sahur")) {
         return 1;
     }
     if (!renderAndSave(renderer, streetScene, streetCam, cfg, "output/m5_rua_interditada_final.ppm")) {
@@ -152,23 +151,8 @@ int runAllDemosSuite(const cg::RenderConfig& baseCfg) {
     if (cfg.width < 500) { cfg.width = 500; }
     if (cfg.height < 500) { cfg.height = 500; }
 
-    // Renderiza todos os demais cenários do catálogo
-    for (const auto& desc : cg::FinalScene::catalog()) {
-        if (desc.id == cg::SceneId::BlockedStreetFinal) {
-            continue;
-        }
-        cg::Camera cam;
-        const cg::Scene s = cg::FinalScene::build(desc.id, &cam);
-        if (!validateOctantOrReport(s, desc.slug)) {
-            return 1;
-        }
-        if (!renderAndSave(renderer, s, cam, cfg, std::string("output/scene_") + desc.slug + ".ppm")) {
-            return 1;
-        }
-    }
-
-    // Bateria completa de projeções e pontos de fuga sobre a Caixa de Calibração
-    const cg::Scene boxScene = cg::FinalScene::build(cg::SceneId::CalibrationStudio, nullptr);
+    // Bateria completa de projeções e pontos de fuga sobre o cenário do Sahur
+    const cg::Scene sahurScene = cg::FinalScene::buildStreetNightV2(nullptr);
     const struct DemoEntry {
         cg::CameraPresetId preset;
         const char*        filename;
@@ -183,7 +167,7 @@ int runAllDemosSuite(const cg::RenderConfig& baseCfg) {
 
     for (const auto& demo : demos) {
         const cg::Camera cam = cg::CameraPresets::make(demo.preset);
-        if (!renderAndSave(renderer, boxScene, cam, cfg, demo.filename)) {
+        if (!renderAndSave(renderer, sahurScene, cam, cfg, demo.filename)) {
             return 1;
         }
     }
@@ -194,7 +178,7 @@ int runAllDemosSuite(const cg::RenderConfig& baseCfg) {
 } // namespace
 
 int main(int argc, char** argv) {
-    cg::SceneId        sceneId         = cg::SceneId::BlockedStreetFinal;
+    cg::SceneId        sceneId         = cg::SceneId::StreetNightV2;
     bool               hasPreset       = false;
     cg::CameraPresetId presetId        = cg::CameraPresetId::DefaultPerspective;
     cg::RenderConfig   cfg;
@@ -271,7 +255,7 @@ int main(int argc, char** argv) {
         camera = cg::CameraPresets::make(presetId);
     }
 
-    if (!validateOctantOrReport(scene, cg::FinalScene::catalog()[static_cast<std::size_t>(sceneId)].slug)) {
+    if (!validateOctantOrReport(scene, cg::FinalScene::catalog().front().slug)) {
         return 1;
     }
 

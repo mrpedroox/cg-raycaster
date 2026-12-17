@@ -12,6 +12,7 @@
 #include "cg/render/PhongShader.h"
 #include "cg/render/Renderer.h"
 #include "cg/scene/DirectionalLight.h"
+#include "cg/scene/FinalScene.h"
 #include "cg/scene/Material.h"
 #include "cg/scene/PointLight.h"
 #include "cg/scene/Scene.h"
@@ -87,18 +88,12 @@ private:
 void testFirstOctantValidation() {
     auto mat = cg::MaterialLibrary::makeGlossyRedPlastic();
 
-    // 1. Cenas oficiais de calibração DEVEM estar 100% no 1º octante (x,y,z > 0)
+    // 1. Cenário oficial do Sahur DEVE estar 100% no 1º octante (x,y,z > 0)
     cg::Camera cam1;
-    const cg::Scene s1 = cg::TestScenes::buildPrimitivesAndTexture(&cam1);
+    const cg::Scene s1 = cg::FinalScene::buildStreetNightV2(&cam1);
     std::string report1;
     CHECK(s1.validateFirstOctant(&report1));
     CHECK(report1.empty());
-
-    cg::Camera cam2;
-    const cg::Scene s2 = cg::TestScenes::buildCalibrationBox(&cam2);
-    std::string report2;
-    CHECK(s2.validateFirstOctant(&report2));
-    CHECK(report2.empty());
 
     // 2. Objeto tocando zero (min.y == 0.0) DEVE falhar (1º octante exige estritamente > 0)
     cg::Scene touchingZeroScene;
@@ -160,6 +155,16 @@ void testAllFourLightSourcesAndRuntimeSetters() {
 
     const cg::LightSample outsideHit = spot.sampleLi(cg::Point3(15.0, 3.0, 5.0)); // > 30°
     CHECK(approx(outsideHit.radiance.r, 0.0));
+
+    // 4. Criação e remoção dinâmica de fontes de luz em Scene (suporte à aba Luzes da GUI)
+    cg::Scene dynScene;
+    dynScene.addLight(std::make_shared<cg::PointLight>(cg::Point3(4.0, 4.0, 4.0), cg::Color(1.0, 1.0, 1.0), 1.0, 0.0, 0.0, "Extra1"));
+    dynScene.addLight(std::make_shared<cg::PointLight>(cg::Point3(6.0, 4.0, 6.0), cg::Color(0.5, 0.8, 1.0), 1.0, 0.0, 0.0, "Extra2"));
+    CHECK(dynScene.lights().size() == 2);
+    CHECK(dynScene.removeLight(0));
+    CHECK(dynScene.lights().size() == 1);
+    CHECK(dynScene.lights()[0]->name() == "Extra2");
+    CHECK(!dynScene.removeLight(5));
 }
 
 void testPhongShaderAndHardShadows() {
@@ -221,9 +226,9 @@ void testTexturesAndRenderer500x500() {
     CHECK(bottomLeft.g > 0.95 && bottomLeft.r < 0.05);
     CHECK(topLeft.r > 0.95 && topLeft.g < 0.05);
 
-    // 3. Renderer OpenMP >= 500x500 (Requisito 6) + SSAA
+    // 3. Renderer OpenMP >= 500x500 (Requisito 6) + SSAA no cenário do Sahur
     cg::Camera cam;
-    const cg::Scene calibScene = cg::TestScenes::buildPrimitivesAndTexture(&cam);
+    const cg::Scene sahurScene = cg::FinalScene::buildStreetNightV2(&cam);
     cg::Renderer renderer;
 
     cg::RenderConfig cfg;
@@ -232,22 +237,20 @@ void testTexturesAndRenderer500x500() {
     cfg.samplesPerAxis = 1;
     cfg.enableShadows  = true;
 
-    const cg::ImageBuffer rendered = renderer.render(calibScene, cam, cfg);
+    const cg::ImageBuffer rendered = renderer.render(sahurScene, cam, cfg);
     CHECK(rendered.width() == 500 && rendered.height() == 500);
-    CHECK(cg::ImageWriter::savePPM("output/m2_misael_primitives_texture.ppm", rendered, true));
+    CHECK(cg::ImageWriter::savePPM("output/m2_sahur_500x500.ppm", rendered, true));
 
-    // Render adicional 800x600 com SSAA 2x2 da caixa de calibração com SpotLight + DirectionalLight + PointLight
-    cg::Camera boxCam;
-    const cg::Scene boxScene = cg::TestScenes::buildCalibrationBox(&boxCam);
+    // Render adicional 800x600 com SSAA 2x2 (SpotLight + DirectionalLight + PointLight + Ambiente)
     cg::RenderConfig hqCfg;
     hqCfg.width          = 800;
     hqCfg.height         = 600;
     hqCfg.samplesPerAxis = 2; // SSAA 2x2 (4 sub-raios por pixel)
     hqCfg.enableShadows  = true;
 
-    const cg::ImageBuffer boxRendered = renderer.render(boxScene, boxCam, hqCfg);
-    CHECK(boxRendered.width() == 800 && boxRendered.height() == 600);
-    CHECK(cg::ImageWriter::savePPM("output/m3_misael_spot_directional_ssaa.ppm", boxRendered, true));
+    const cg::ImageBuffer hqRendered = renderer.render(sahurScene, cam, hqCfg);
+    CHECK(hqRendered.width() == 800 && hqRendered.height() == 600);
+    CHECK(cg::ImageWriter::savePPM("output/m3_sahur_ssaa.ppm", hqRendered, true));
 }
 
 } // namespace

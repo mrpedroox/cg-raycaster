@@ -70,18 +70,6 @@ const char* translatePrimitiveTag(const char* rawType) {
     return rawType;
 }
 
-const char* shortSceneButtonLabel(SceneId id) {
-    switch (id) {
-        case SceneId::BlockedStreetFinal: return "Rua Interditada";
-        case SceneId::TransformsAndPivot: return "Lab de Pivôs";
-        case SceneId::PrimitivesAndUV:    return "Primitivas & UV";
-        case SceneId::CalibrationStudio:  return "Sala de Fuga";
-        case SceneId::ChessCornerPick:    return "Xadrez";
-        case SceneId::StreetNightV2:      return "Rua v2 + Sahur";
-    }
-    return "Cena";
-}
-
 // Botão tipo pílula segmentada com realce terracota/âmbar quando ativo
 bool drawPillButton(const char* label, bool active, bool lightTheme, const ImVec2& size = ImVec2(0.0f, 0.0f)) {
     if (active) {
@@ -605,6 +593,8 @@ void GuiApp::loadScene(SceneId id) {
     m_baseTransforms.clear();
     m_baseMaterials.clear();
     m_spotTargets.clear();
+    m_createdLightCount     = 0;
+    m_forceOpenFocusedLight = false;
 
     m_scene              = FinalScene::build(id, &m_camera);
     m_sceneDefaultCamera = m_camera;
@@ -624,14 +614,10 @@ void GuiApp::loadScene(SceneId id) {
     m_lastPickPx          = -1;
     m_lastPickPy          = -1;
     m_selectedObjectIndex = m_scene.objects().empty() ? -1 : 0;
-    // Evita selecionar o piso/asfalto/calçada no carregamento inicial: foca no 1º objeto de destaque
+    // Evita selecionar o piso/asfalto/calçada no carregamento inicial: foca no Tung Tung Sahur
     for (std::size_t i = 0; i < m_scene.objects().size(); ++i) {
         const std::string& nm = m_scene.objects()[i]->name();
-        if (nm.find("Tung_Tung") != std::string::npos || nm.find("Cone_Bloqueio_3") != std::string::npos ||
-            nm.find("Poste_Escala") != std::string::npos ||
-            nm.find("Crystal") != std::string::npos ||
-            nm.find("Rei_Dourado") != std::string::npos ||
-            nm.find("Center_Gold") != std::string::npos) {
+        if (nm.find("Tung_Tung") != std::string::npos) {
             m_selectedObjectIndex = static_cast<int>(i);
             break;
         }
@@ -1035,16 +1021,10 @@ void GuiApp::drawTopHeaderBar() {
     ImGui::TextDisabled("| Cenário:");
     ImGui::SameLine(0.0f, 5.0f);
 
-    const auto& scenes = FinalScene::catalog();
-    for (std::size_t i = 0; i < scenes.size(); ++i) {
-        const bool isCurrent = (scenes[i].id == m_sceneId);
-        if (drawPillButton(shortSceneButtonLabel(scenes[i].id), isCurrent, m_lightPaperTheme)) {
-            loadScene(scenes[i].id);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s\n%s", scenes[i].title, scenes[i].description);
-        }
-        ImGui::SameLine(0.0f, 4.0f);
+    const auto& sceneDesc = FinalScene::catalog().front();
+    ImGui::Text("Rua Interditada • Tung Tung Sahur");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s\n%s", sceneDesc.title, sceneDesc.description);
     }
 
     ImGui::SameLine(0.0f, 8.0f);
@@ -1461,9 +1441,9 @@ void GuiApp::drawQuickProjectionRibbon() {
     ImGui::SameLine(0.0f, 8.0f);
 
     if (drawPillButton("Perspectiva", m_camera.projection() == ProjectionType::Perspective, m_lightPaperTheme)) {
-        m_camera.setProjection(ProjectionType::Perspective);
-        m_projectionIdx = 0;
-        markSceneDirty(false);
+        if (m_camera.projection() != ProjectionType::Perspective) {
+            applyPreset(CameraPresetId::DefaultPerspective);
+        }
     }
     ImGui::SameLine(0.0f, 4.0f);
     if (drawPillButton("Ortográfica", m_camera.projection() == ProjectionType::Orthographic, m_lightPaperTheme)) {
@@ -1648,8 +1628,9 @@ void GuiApp::drawSceneOutlinerCard(float height) {
             ImGui::SameLine();
             const std::string lbl = l->name() + "  [" + l->typeName() + "]";
             if (ImGui::Selectable(lbl.c_str(), m_focusedLightIndex == i)) {
-                m_focusedLightIndex = i;
-                m_inspectorSection  = InspectorSection::Lighting;
+                m_focusedLightIndex     = i;
+                m_forceOpenFocusedLight = true;
+                m_inspectorSection      = InspectorSection::Lighting;
             }
             ImGui::PopID();
         }
@@ -2165,19 +2146,113 @@ void GuiApp::drawLightingInspector() {
         markSceneDirty(true);
     }
 
-    const auto& lights = m_scene.lights();
-    const float halfW  = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
+    const float halfW = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
     if (ImGui::Button("Acender Todas", ImVec2(halfW, 0.0f))) {
-        for (const auto& l : lights) { if (l) l->setEnabled(true); }
+        for (const auto& l : m_scene.lights()) { if (l) l->setEnabled(true); }
         markSceneDirty(false);
     }
     ImGui::SameLine(0.0f, 6.0f);
     if (ImGui::Button("Apagar Todas (Só Ia)", ImVec2(halfW, 0.0f))) {
-        for (const auto& l : lights) { if (l) l->setEnabled(false); }
+        for (const auto& l : m_scene.lights()) { if (l) l->setEnabled(false); }
+        markSceneDirty(false);
+    }
+
+    // --------------------------------------------------------------------------
+    // Criação dinâmica de novos pontos de luz (Pontual, Spot ou Direcional)
+    // --------------------------------------------------------------------------
+    drawSectionHeading("Criar Nova Fonte de Luz", m_fontBold, m_lightPaperTheme);
+
+    const float typeBtnW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+    if (drawPillButton("Ponto de Luz", m_newLightType == 0, m_lightPaperTheme, ImVec2(typeBtnW, 0.0f))) {
+        m_newLightType = 0;
+    }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Holofote (Spot)", m_newLightType == 1, m_lightPaperTheme, ImVec2(typeBtnW, 0.0f))) {
+        m_newLightType = 1;
+    }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (drawPillButton("Direcional", m_newLightType == 2, m_lightPaperTheme, ImVec2(typeBtnW, 0.0f))) {
+        m_newLightType = 2;
+    }
+
+    ImGui::ColorEdit3("Cor / Intensidade##newL", m_newLightColor, ImGuiColorEditFlags_Float);
+
+    if (m_newLightType == 0 || m_newLightType == 1) {
+        ImGui::DragFloat3("Posição (X,Y,Z)##newL", m_newLightPos, 0.1f, 0.1f, 40.0f, "%.2f");
+        if (m_lastPick.hit) {
+            if (ImGui::SmallButton("Acima do Último Pick (+1.2m)")) {
+                m_newLightPos[0] = static_cast<float>(m_lastPick.record.point.x);
+                m_newLightPos[1] = static_cast<float>(m_lastPick.record.point.y + 1.2);
+                m_newLightPos[2] = static_cast<float>(m_lastPick.record.point.z);
+            }
+            ImGui::SameLine(0.0f, 6.0f);
+        }
+        if (ImGui::SmallButton("Usar Posição da Câmera (Eye)")) {
+            m_newLightPos[0] = static_cast<float>(m_camera.eye().x);
+            m_newLightPos[1] = static_cast<float>(m_camera.eye().y);
+            m_newLightPos[2] = static_cast<float>(m_camera.eye().z);
+        }
+    }
+
+    if (m_newLightType == 1) {
+        ImGui::DragFloat3("Alvo (X,Y,Z)##newSpot", m_newSpotTarget, 0.1f, 0.1f, 40.0f, "%.2f");
+        if (m_lastPick.hit && ImGui::SmallButton("Mirar no Último Pick##newSpot")) {
+            m_newSpotTarget[0] = static_cast<float>(m_lastPick.record.point.x);
+            m_newSpotTarget[1] = static_cast<float>(m_lastPick.record.point.y);
+            m_newSpotTarget[2] = static_cast<float>(m_lastPick.record.point.z);
+        }
+        ImGui::SliderFloat("Foco Interno (°)##newSpot", &m_newSpotInnerDeg, 1.0f, 85.0f, "%.1f");
+        ImGui::SliderFloat("Abertura (°)##newSpot", &m_newSpotOuterDeg, 1.0f, 89.0f, "%.1f");
+        if (m_newSpotOuterDeg < m_newSpotInnerDeg) {
+            m_newSpotOuterDeg = m_newSpotInnerDeg;
+        }
+    } else if (m_newLightType == 2) {
+        ImGui::DragFloat3("Direção Raios##newDir", m_newDirVec, 0.03f, -1.0f, 1.0f, "%.2f");
+    }
+
+    if (drawPrimaryActionButton("+ Criar Fonte de Luz na Cena", m_lightPaperTheme)) {
+        ++m_createdLightCount;
+        const Color  col(m_newLightColor[0], m_newLightColor[1], m_newLightColor[2]);
+        const Point3 posPt(m_newLightPos[0], m_newLightPos[1], m_newLightPos[2]);
+        std::shared_ptr<Light> newLight;
+
+        if (m_newLightType == 0) {
+            newLight = std::make_shared<PointLight>(
+                posPt, col, 1.0, 0.03, 0.005,
+                "Ponto_Luz_Extra_" + std::to_string(m_createdLightCount));
+        } else if (m_newLightType == 1) {
+            const Point3 tgtPt(m_newSpotTarget[0], m_newSpotTarget[1], m_newSpotTarget[2]);
+            Vec3 aim = tgtPt - posPt;
+            if (aim.lengthSquared() <= 1e-9) {
+                aim = Vec3(0.0, -1.0, 0.0);
+            }
+            const std::size_t newIdx = m_scene.lights().size();
+            newLight = std::make_shared<SpotLight>(SpotLight::fromDegrees(
+                posPt, aim, col, m_newSpotOuterDeg, m_newSpotInnerDeg,
+                1.0, 0.015, 0.0015,
+                "Spot_Extra_" + std::to_string(m_createdLightCount)));
+            m_spotTargets[newIdx] = tgtPt;
+        } else {
+            Vec3 dir(m_newDirVec[0], m_newDirVec[1], m_newDirVec[2]);
+            if (dir.lengthSquared() <= 1e-9) {
+                dir = Vec3(0.0, -1.0, 0.0);
+            }
+            newLight = std::make_shared<DirectionalLight>(
+                dir, col, "Direcional_Extra_" + std::to_string(m_createdLightCount));
+        }
+
+        m_scene.addLight(newLight);
+        m_focusedLightIndex     = static_cast<int>(m_scene.lights().size()) - 1;
+        m_forceOpenFocusedLight = true;
+        m_statusMessage         = "Nova luz criada: " + newLight->name();
+        m_statusIsError         = false;
         markSceneDirty(false);
     }
 
     drawSectionHeading("Fontes Diretas (Pontual • Spot • Direcional)", m_fontBold, m_lightPaperTheme);
+
+    const auto& lights        = m_scene.lights();
+    int         lightToRemove = -1;
 
     for (std::size_t i = 0; i < lights.size(); ++i) {
         Light* light = lights[i].get();
@@ -2190,6 +2265,11 @@ void GuiApp::drawLightingInspector() {
         const ImGuiTreeNodeFlags flags = (static_cast<int>(i) == m_focusedLightIndex)
             ? ImGuiTreeNodeFlags_DefaultOpen
             : ImGuiTreeNodeFlags_None;
+
+        if (m_forceOpenFocusedLight && static_cast<int>(i) == m_focusedLightIndex) {
+            ImGui::SetNextItemOpen(true);
+            m_forceOpenFocusedLight = false;
+        }
 
         if (ImGui::CollapsingHeader(header.c_str(), flags)) {
             bool enabled = light->enabled();
@@ -2215,6 +2295,21 @@ void GuiApp::drawLightingInspector() {
                 };
                 if (ImGui::DragFloat3("Posição (X,Y,Z)", pos, 0.1f, -20.0f, 40.0f, "%.2f")) {
                     pt->setPosition(Point3(pos[0], pos[1], pos[2]));
+                    markSceneDirty(true);
+                }
+                if (m_lastPick.hit && ImGui::SmallButton("Mover para Acima do Último Pick (+1.2m)")) {
+                    pt->setPosition(m_lastPick.record.point + Vec3(0.0, 1.2, 0.0));
+                    markSceneDirty(false);
+                }
+                float att[3] = {
+                    static_cast<float>(pt->c0()),
+                    static_cast<float>(pt->c1()),
+                    static_cast<float>(pt->c2())
+                };
+                if (ImGui::DragFloat3("Atenuação (c0,c1,c2)", att, 0.005f, 0.0f, 5.0f, "%.3f")) {
+                    pt->setAttenuation(std::max(0.01, static_cast<double>(att[0])),
+                                       std::max(0.0, static_cast<double>(att[1])),
+                                       std::max(0.0, static_cast<double>(att[2])));
                     markSceneDirty(true);
                 }
 
@@ -2316,12 +2411,46 @@ void GuiApp::drawLightingInspector() {
                     static_cast<float>(dlLight->direction().z)
                 };
                 if (ImGui::DragFloat3("Direção dos Raios", dir, 0.03f, -1.0f, 1.0f, "%.3f")) {
-                    dlLight->setDirection(Vec3(dir[0], dir[1], dir[2]));
-                    markSceneDirty(true);
+                    const Vec3 newDir(dir[0], dir[1], dir[2]);
+                    if (newDir.lengthSquared() > 1e-9) {
+                        dlLight->setDirection(newDir);
+                        markSceneDirty(true);
+                    }
                 }
+            }
+
+            ImGui::Spacing();
+            if (ImGui::Button("Remover Esta Fonte de Luz", ImVec2(-1.0f, 0.0f))) {
+                lightToRemove = static_cast<int>(i);
             }
         }
         ImGui::PopID();
+    }
+
+    if (lightToRemove >= 0) {
+        const std::size_t idx         = static_cast<std::size_t>(lightToRemove);
+        const std::string removedName = m_scene.lights()[idx] ? m_scene.lights()[idx]->name() : "Luz";
+        if (m_scene.removeLight(idx)) {
+            std::unordered_map<std::size_t, Point3> shiftedTargets;
+            for (const auto& kv : m_spotTargets) {
+                if (kv.first < idx) {
+                    shiftedTargets[kv.first] = kv.second;
+                } else if (kv.first > idx) {
+                    shiftedTargets[kv.first - 1] = kv.second;
+                }
+            }
+            m_spotTargets = std::move(shiftedTargets);
+
+            const int remaining = static_cast<int>(m_scene.lights().size());
+            if (remaining <= 0) {
+                m_focusedLightIndex = 0;
+            } else if (m_focusedLightIndex >= remaining) {
+                m_focusedLightIndex = remaining - 1;
+            }
+            m_statusMessage = "Luz removida: " + removedName;
+            m_statusIsError = false;
+            markSceneDirty(false);
+        }
     }
 }
 
@@ -2360,11 +2489,10 @@ void GuiApp::drawCameraInspector() {
     const char* projNames[] = {"Perspectiva", "Ortográfica", "Oblíqua (Cavalier / Cabinet)"};
     if (ImGui::Combo("Projeção", &m_projectionIdx, projNames, 3)) {
         switch (m_projectionIdx) {
-            case 0: m_camera.setProjection(ProjectionType::Perspective);  break;
-            case 1: m_camera.setProjection(ProjectionType::Orthographic); break;
-            case 2: m_camera.setProjection(ProjectionType::Oblique);      break;
+            case 0: applyPreset(CameraPresetId::DefaultPerspective); break;
+            case 1: applyPreset(CameraPresetId::Orthographic);       break;
+            case 2: applyPreset(CameraPresetId::ObliqueCabinet);     break;
         }
-        markSceneDirty(false);
     }
 
     if (m_projectionIdx == 2) {
@@ -2381,7 +2509,15 @@ void GuiApp::drawCameraInspector() {
             changedOblique  = true;
         }
         if (changedOblique) {
-            m_camera.setObliqueParams(m_obliqueScaleL, degToRad(m_obliqueAngleDeg));
+            const double angleRad = degToRad(m_obliqueAngleDeg);
+            const double dist     = (m_camera.eye() - m_camera.at()).length();
+            const double halfWWin = 0.5 * (m_camera.xmax() - m_camera.xmin());
+            const double halfHWin = 0.5 * (m_camera.ymax() - m_camera.ymin());
+            const double cx       = dist * m_obliqueScaleL * std::cos(angleRad);
+            const double cy       = dist * m_obliqueScaleL * std::sin(angleRad);
+            m_camera.setObliqueParams(m_obliqueScaleL, angleRad);
+            m_camera.setWindow(m_camera.focalDistance(), cx - halfWWin, cx + halfWWin, cy - halfHWin, cy + halfHWin);
+            syncCameraInputsFromCamera();
             markSceneDirty(false);
         }
     }

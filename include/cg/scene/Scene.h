@@ -15,6 +15,7 @@ class Scene {
 public:
     void addObject(std::shared_ptr<Object3D> object);
     void addLight(std::shared_ptr<Light> light);
+    bool removeLight(std::size_t index);
 
     void setAmbientLight(const Color& ambient) { m_ambientLight = ambient; }
     void setBackgroundColor(const Color& bg) { m_backgroundColor = bg; }
